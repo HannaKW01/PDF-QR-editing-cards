@@ -1,8 +1,12 @@
-const CACHE_NAME = 'qr-scanner-v2';
+const CACHE_NAME = 'qr-scanner-v3';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.png'];
 
 self.addEventListener('install', (e) => {
-    e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)));
+    e.waitUntil(
+        caches.open(CACHE_NAME).then((cache) =>
+            Promise.allSettled(ASSETS.map((url) => cache.add(url)))
+        )
+    );
     self.skipWaiting();
 });
 
