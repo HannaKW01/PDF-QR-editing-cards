@@ -1,9 +1,10 @@
-const CACHE_NAME = 'qr-scanner-v6';
+const CACHE_NAME = 'qr-scanner-v7';
 const ASSETS = [
     './',
     './index.html',
     './manifest.json',
     './icon.png',
+    './jsQR.js',
     './pdf.min.js',
     './pdf.worker.min.js'
 ];
