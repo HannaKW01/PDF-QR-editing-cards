@@ -10124,9 +10124,11 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const COLOR_ORDER = Array.of('З*', 'З', 'Ж', 'К', 'С', 'О', 'Ф');
 
     const DB_NAME = 'qr_pdf_scanner_db';
-    const DB_VER = 3;
+    const DB_VER = 4;
     const STORE_NAME = 'pdfs';
     const CARDS_STORE = 'shop_cards';
+    const PARSED_STORE = 'parsed_cache';
+    const LAST_SHOP_KEY = 'qr_last_selected_shop';
     const memStore = new Map();
     const memCardsStore = new Map();
     let pdfMenuOpen = false;
@@ -10149,6 +10151,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             const db = req.result;
             if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'name' });
             if (!db.objectStoreNames.contains(CARDS_STORE)) db.createObjectStore(CARDS_STORE, { keyPath: 'shop' });
+            if (!db.objectStoreNames.contains(PARSED_STORE)) db.createObjectStore(PARSED_STORE, { keyPath: 'name' });
         };
         req.onsuccess = () => res(req.result);
         req.onerror = () => rej(req.error);
@@ -10188,10 +10191,37 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         return Array.from(memStore.keys());
     };
 
+    const saveParsedDb = async (name, rows) => {
+        const cleanRows = rows.map((r) => ({
+            qr: r.qr || '',
+            label: r.label || '',
+            orient: r.orient || 'h',
+            img: r.img || '',
+            cardRef: r.cardRef || null,
+            sourceFile: r.sourceFile || name
+        }));
+        try {
+            await dbOp(PARSED_STORE, 'readwrite', (st) => st.put({ name, rows: cleanRows, dbg: rows._dbg || null }));
+        } catch (e) {}
+    };
+
+    const getParsedDb = async (name) => {
+        try {
+            const rec = await dbOp(PARSED_STORE, 'readonly', (st) => st.get(name));
+            if (rec && Array.isArray(rec.rows)) {
+                const out = rec.rows;
+                if (rec.dbg) out._dbg = rec.dbg;
+                return out;
+            }
+        } catch (e) {}
+        return null;
+    };
+
     const delPdf = async (name) => {
         memStore.delete(name);
         parsedCache.delete(name);
         try { await dbOp(STORE_NAME, 'readwrite', (st) => st.delete(name)); } catch (e) {}
+        try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(name)); } catch (e) {}
     };
 
     const saveShopCards = async (shopId, cardsList) => {
@@ -12357,9 +12387,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             }
             prevTimer = setTimeout(async () => {
                 for (const c of activeForPdf) {
-                    if (!c.item && c.sourceFile && c.savedCardRef) {
-                        const parsedRows = await loadAndParseByName(c.sourceFile);
-                        const match = parsedRows.find((r) => r.cardRef && r.cardRef.pageId === c.savedCardRef.pageId && Math.abs(r.cardRef.box.x1 - c.savedCardRef.box.x1) < 1 && Math.abs(r.cardRef.box.y1 - c.savedCardRef.box.y1) < 1);
+                    if (c.sourceFile) {
+                        await ensurePageCacheForFile(c.sourceFile);
+                        const freshList = parsedCache.get(c.sourceFile) || Array.of();
+                        const match = freshList.find((r) => r.label === c.title.replace(/ \((?:старт|финиш)\)$/, '') && r.orient === c.orient && r.cardRef);
                         if (match) c.item = { cardRef: match.cardRef };
                     }
                 }
@@ -12702,8 +12733,34 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         refreshSavedCardsUi(false);
         return { leftEl: cont, prevBox, prevBody };
     }
+    const ensurePageCacheForFile = async (name) => {
+        if (parsedCache.has(name) && parsedCache.get(name)._cachedInPageMap) return;
+        let buf = null;
+        if (memStore.has(name) && memStore.get(name).buf) {
+            buf = memStore.get(name).buf;
+        } else {
+            const rec = await getPdfByName(name);
+            if (rec && rec.buf) {
+                memStore.set(name, rec);
+                buf = rec.buf;
+            }
+        }
+        if (!buf) return;
+        const freshRows = await parsePdf(buf, name);
+        if (freshRows.length > 0) {
+            freshRows._cachedInPageMap = true;
+            parsedCache.set(name, freshRows);
+            await saveParsedDb(name, freshRows);
+        }
+    };
+
     const loadAndParseByName = async (name) => {
         if (parsedCache.has(name) && parsedCache.get(name).length > 0) return parsedCache.get(name);
+        const dbRows = await getParsedDb(name);
+        if (dbRows && dbRows.length > 0) {
+            parsedCache.set(name, dbRows);
+            return dbRows;
+        }
         let buf = null;
         if (memStore.has(name) && memStore.get(name).buf) {
             buf = memStore.get(name).buf;
@@ -12716,7 +12773,11 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         }
         if (!buf) return Array.of();
         const rows = await parsePdf(buf, name);
-        if (rows.length > 0) parsedCache.set(name, rows);
+        if (rows.length > 0) {
+            rows._cachedInPageMap = true;
+            parsedCache.set(name, rows);
+            await saveParsedDb(name, rows);
+        }
         return rows;
     };
 
@@ -13007,6 +13068,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         };
         const selectShop = async (shopId) => {
             activeShop = shopId;
+            try {
+                if (shopId) localStorage.setItem(LAST_SHOP_KEY, shopId);
+                else localStorage.removeItem(LAST_SHOP_KEY);
+            } catch (e) {}
             shopMenuOpen = false;
             shopMenu.style.display = 'none';
             loaderOv.style.display = 'flex';
@@ -13139,6 +13204,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
                 const picked = await pickFiles('.pdf', true);
                 for (const f of picked) {
                     parsedCache.delete(f.name);
+                    try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(f.name)); } catch (e) {}
                     await savePdf(f.name, f.buf);
                 }
                 const firstShop = getShopId(picked[0].name);
@@ -13161,7 +13227,14 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             if (rec && rec.buf) memStore.set(k, rec);
         }
 
-        await renderWorkspace();
+        let lastShop = '';
+        try { lastShop = localStorage.getItem(LAST_SHOP_KEY) || ''; } catch (e) {}
+        const availableShops = new Set(savedKeys.map(getShopId).filter(Boolean));
+        if (lastShop && availableShops.has(lastShop)) {
+            await selectShop(lastShop);
+        } else {
+            await renderWorkspace();
+        }
     };
 
     if ('serviceWorker' in navigator) {
