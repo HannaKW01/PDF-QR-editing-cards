@@ -1,5 +1,12 @@
-const CACHE_NAME = 'qr-scanner-v1';
-const ASSETS = ['./', './index.html', './manifest.json', './icon.png'];
+const CACHE_NAME = 'qr-scanner-v4';
+const ASSETS = [
+    './',
+    './index.html',
+    './manifest.json',
+    './icon.png',
+    'https://cloudflare.com',
+    'https://cloudflare.com'
+];
 
 self.addEventListener('install', (e) => {
     e.waitUntil(
