@@ -1,11 +1,11 @@
-const CACHE_NAME = 'qr-scanner-v4';
+const CACHE_NAME = 'qr-scanner-v5';
 const ASSETS = [
     './',
     './index.html',
     './manifest.json',
     './icon.png',
-    'https://cloudflare.com',
-    'https://cloudflare.com'
+    './pdf.min.js',
+    './pdf.worker.min.js'
 ];
 
 self.addEventListener('install', (e) => {
