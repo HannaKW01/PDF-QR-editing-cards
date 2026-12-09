@@ -2289,7 +2289,8 @@
                     if (c.sourceFile) {
                         await ensurePageCacheForFile(c.sourceFile);
                         const freshList = parsedCache.get(c.sourceFile) || Array.of();
-                        const match = freshList.find((r) => r.label === c.title.replace(/ \((?:старт|финиш)\)$/, '') && r.orient === c.orient && r.cardRef);
+                        const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
+                        const match = freshList.find((r) => r.label === targetLbl && r.orient === c.orient && r.cardRef);
                         if (match) c.item = { cardRef: match.cardRef };
                     }
                 }
