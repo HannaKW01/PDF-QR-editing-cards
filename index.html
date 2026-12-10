@@ -780,7 +780,7 @@
         }
     };
 
-    const parsePdf = async (buf, fileName = '') => {
+    const parsePdf = async (buf, fileName = '', skipQrDecode = false) => {
         const bytes = new Uint8Array(buf), txt = new TextDecoder('latin1').decode(bytes);
         const rows = Array.of(), objRe = /(\d+)\s+(\d+)\s+obj\b/g;
         const objs = Array.of();
@@ -1019,7 +1019,7 @@
             dbgImgs += dbgStats.imgs;
 
             for (const item of foundItems) {
-                const d = decodeQr(item.cl);
+                const d = skipQrDecode ? { code: '', url: '' } : decodeQr(item.cl);
                 rows.push({
                     qr: d.code || '',
                     label: item.label,
@@ -2234,25 +2234,84 @@
         };
 
         let mobileRenderSeq = 0;
-        const mobilePageCache = new Map();
+        const cardSpriteCache = new Map();
 
-        const renderMobileCanvasPreview = async (pdfBlob, container) => {
-            const seq = ++mobileRenderSeq;
-            if (!window.pdfjsLib) {
-                container.textContent = '';
-                container.appendChild(mk('div', { color: '#9e9eb3', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Используйте кнопку «Сохранить PDF» или «Открыть в новой вкладке»' }));
-                return;
-            }
+        const getCardSprite = async (card) => {
+            const ref = card.item.cardRef;
+            const key = `${card.sourceFile}_${ref.pageId}_${ref.box.x1.toFixed(1)}_${ref.box.y1.toFixed(1)}`;
+            if (cardSpriteCache.has(key)) return cardSpriteCache.get(key);
+
+            const singleBlob = buildSelectedPdf([Object.assign({}, card, { pct: 100, count: 1 })], '');
+            if (!singleBlob || !window.pdfjsLib) return null;
 
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
-            const buf = await pdfBlob.arrayBuffer();
-            if (seq !== mobileRenderSeq) return;
-
+            const buf = await singleBlob.arrayBuffer();
             const pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
-            if (seq !== mobileRenderSeq) return;
+            const page = await pdfDoc.getPage(1);
 
-            const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+            const renderScale = 2.5;
+            const vp = page.getViewport({ scale: renderScale });
+            const fullCv = document.createElement('canvas');
+            fullCv.width = Math.round(vp.width);
+            fullCv.height = Math.round(vp.height);
+            await page.render({ canvasContext: fullCv.getContext('2d'), viewport: vp }).promise;
+
+            const oW = Math.max(1, ref.box.x2 - ref.box.x1);
+            const oH = Math.max(1, ref.box.y2 - ref.box.y1);
+            const cropX = Math.max(0, Math.floor(14 * renderScale) - 1);
+            const cropY = Math.max(0, Math.floor(14 * renderScale) - 1);
+            const cropW = Math.min(fullCv.width - cropX, Math.ceil(oW * renderScale) + 2);
+            const cropH = Math.min(fullCv.height - cropY, Math.ceil(oH * renderScale) + 2);
+
+            const sprite = document.createElement('canvas');
+            sprite.width = cropW;
+            sprite.height = cropH;
+            sprite.getContext('2d').drawImage(fullCv, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+
+            cardSpriteCache.set(key, sprite);
+            return sprite;
+        };
+
+        const renderMobileCanvasPreview = async (activeCards, container) => {
+            const seq = ++mobileRenderSeq;
+            const valid = Array.of();
+            for (const c of activeCards) {
+                if (!c || !c.item || !c.item.cardRef) continue;
+                const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
+                for (let k = 0; k < qty; k++) valid.push(c);
+            }
+
+            const uniqueCards = Array.from(new Map(activeCards.filter((c) => c && c.item && c.item.cardRef).map((c) => [c.id, c])).values());
+            for (const uCard of uniqueCards) {
+                await getCardSprite(uCard);
+                if (seq !== mobileRenderSeq) return;
+            }
+
+            const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
+            const pages = Array.of(Array.of());
+            let cx = mL, cTop = mT, rMax = 0;
+
+            for (const en of valid) {
+                const ref = en.item.cardRef;
+                const oW = Math.max(1, ref.box.x2 - ref.box.x1);
+                const oH = Math.max(1, ref.box.y2 - ref.box.y1);
+                const sc = (en.pct || 100) / 100;
+                const sW = oW * sc, sH = oH * sc;
+
+                if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
+                    cx = mL; cTop += rMax; rMax = 0;
+                }
+                if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
+                    pages.push(Array.of()); cx = mL; cTop = mT; rMax = 0;
+                }
+                pages.at(-1).push({ en, ref, tX: cx, tY: cTop, sW, sH });
+                cx += sW;
+                rMax = Math.max(rMax, sH);
+            }
+
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
             const targetW = Math.max(260, (container.clientWidth || 320) - 24);
+            const scale = targetW / pW;
 
             let wrap = container.firstElementChild;
             if (!wrap || !wrap.classList.contains('qr-mob-prev-wrap')) {
@@ -2265,25 +2324,18 @@
                 container.appendChild(wrap);
             }
 
-            while (wrap.children.length > pdfDoc.numPages * 2) {
+            while (wrap.children.length > pages.length * 2) {
                 wrap.lastChild.remove();
             }
 
-            for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
-                if (seq !== mobileRenderSeq) return;
-                const page = await pdfDoc.getPage(pNum);
-                const baseVp = page.getViewport({ scale: 1 });
-                const scale = targetW / baseVp.width;
-                const vp = page.getViewport({ scale: scale * dpr });
-
-                let lbl = wrap.children[(pNum - 1) * 2];
-                let cv = wrap.children[(pNum - 1) * 2 + 1];
-
+            pages.forEach((pItems, pIdx) => {
+                let lbl = wrap.children[pIdx * 2];
+                let cv = wrap.children[pIdx * 2 + 1];
                 if (!lbl) {
                     lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' });
                     wrap.appendChild(lbl);
                 }
-                lbl.textContent = `Лист ${pNum} из ${pdfDoc.numPages}`;
+                lbl.textContent = `Лист ${pIdx + 1} из ${pages.length}`;
 
                 if (!cv) {
                     cv = mk('canvas', {
@@ -2293,19 +2345,27 @@
                     wrap.appendChild(cv);
                 }
 
-                const offCv = document.createElement('canvas');
-                offCv.width = Math.round(vp.width);
-                offCv.height = Math.round(vp.height);
-
-                await page.render({ canvasContext: offCv.getContext('2d'), viewport: vp }).promise;
-                if (seq !== mobileRenderSeq) return;
-
                 cv.style.width = `${Math.round(targetW)}px`;
-                cv.style.height = `${Math.round(baseVp.height * scale)}px`;
-                cv.width = offCv.width;
-                cv.height = offCv.height;
-                cv.getContext('2d').drawImage(offCv, 0, 0);
-            }
+                cv.style.height = `${Math.round(pH * scale)}px`;
+                cv.width = Math.round(pW * scale * dpr);
+                cv.height = Math.round(pH * scale * dpr);
+
+                const ctx = cv.getContext('2d');
+                ctx.scale(scale * dpr, scale * dpr);
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(0, 0, pW, pH);
+
+                for (const it of pItems) {
+                    const key = `${it.en.sourceFile}_${it.ref.pageId}_${it.ref.box.x1.toFixed(1)}_${it.ref.box.y1.toFixed(1)}`;
+                    const sprite = cardSpriteCache.get(key);
+                    if (sprite) {
+                        ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
+                    }
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 0.75;
+                    ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
+                }
+            });
         };
 
         const updatePreview = async () => {
@@ -2342,7 +2402,7 @@
                 prevState.lastBlob = blob;
                 prevBody.textContent = '';
                 if (window.innerWidth <= 900) {
-                    await renderMobileCanvasPreview(blob, prevBody);
+                    await renderMobileCanvasPreview(activeForPdf, prevBody);
                 } else {
                     const frame = mk('iframe', { width: '100%', height: '100%', border: 'none', background: '#1e1e24', display: 'block' }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
                     prevBody.appendChild(frame);
@@ -2681,11 +2741,10 @@
             }
         }
         if (!buf) return;
-        const freshRows = await parsePdf(buf, name);
+        const freshRows = await parsePdf(buf, name, true);
         if (freshRows.length > 0) {
             freshRows._cachedInPageMap = true;
             parsedCache.set(name, freshRows);
-            await saveParsedDb(name, freshRows);
         }
     };
 
