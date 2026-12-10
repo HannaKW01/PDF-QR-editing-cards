@@ -7,8 +7,8 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="QR-PDF Сканер">
-    <title>QR-PDF Сканер</title>
+    <meta name="apple-mobile-web-app-title" content="Editing cards PDF-QR">
+    <title>Editing cards PDF-QR</title>
     <script src="./jsQR.js"></script>
     <script src="./pdf.min.js"></script>
     <link rel="manifest" href="./manifest.json">
@@ -22,12 +22,12 @@
     const EQUIP_ORDER = { island: 1, wall: 2, endA: 3, endB: 4, cart: 5 };
     const COLOR_ORDER = Array.of('З*', 'З', 'Ж', 'К', 'С', 'О', 'Ф');
 
-    const DB_NAME = 'qr_pdf_scanner_db';
-    const DB_VER = 4;
+    const DB_NAME = 'editing_cards_pdf_qr_db';
+    const DB_VER = 1;
     const STORE_NAME = 'pdfs';
     const CARDS_STORE = 'shop_cards';
     const PARSED_STORE = 'parsed_cache';
-    const LAST_SHOP_KEY = 'qr_last_selected_shop';
+    const LAST_SHOP_KEY = 'editing_cards_last_shop';
     const memStore = new Map();
     const memCardsStore = new Map();
     let pdfMenuOpen = false;

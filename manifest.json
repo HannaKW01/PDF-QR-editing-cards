@@ -1,6 +1,6 @@
 {
-  "name": "QR-PDF Сканер",
-  "short_name": "QR-Сканер",
+  "name": "Editing cards PDF-QR",
+  "short_name": "Editing cards PDF-QR",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
