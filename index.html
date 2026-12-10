@@ -2233,43 +2233,78 @@
             setToolsEnabled(false);
         };
 
-        const renderMobileCanvasPreview = async (pdfBlob, container) => {
-            container.textContent = '';
-            const wrap = mk('div', {
-                width: '100%', height: '100%', overflowY: 'auto', padding: '12px',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px',
-                boxSizing: 'border-box', background: '#18181f'
-            });
-            container.appendChild(wrap);
+        let mobileRenderSeq = 0;
+        const mobilePageCache = new Map();
 
+        const renderMobileCanvasPreview = async (pdfBlob, container) => {
+            const seq = ++mobileRenderSeq;
             if (!window.pdfjsLib) {
-                wrap.appendChild(mk('div', { color: '#9e9eb3', fontSize: '12px', textAlign: 'center' }, { textContent: 'Используйте кнопку «Сохранить PDF» или «Открыть в новой вкладке»' }));
+                container.textContent = '';
+                container.appendChild(mk('div', { color: '#9e9eb3', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Используйте кнопку «Сохранить PDF» или «Открыть в новой вкладке»' }));
                 return;
             }
 
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
             const buf = await pdfBlob.arrayBuffer();
+            if (seq !== mobileRenderSeq) return;
+
             const pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            const targetW = Math.max(260, (container.clientWidth || 320) - 28);
+            if (seq !== mobileRenderSeq) return;
+
+            const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+            const targetW = Math.max(260, (container.clientWidth || 320) - 24);
+
+            let wrap = container.firstElementChild;
+            if (!wrap || !wrap.classList.contains('qr-mob-prev-wrap')) {
+                container.textContent = '';
+                wrap = mk('div', {
+                    width: '100%', height: '100%', overflowY: 'auto', padding: '10px',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px',
+                    boxSizing: 'border-box', background: '#18181f'
+                }, { className: 'qr-mob-prev-wrap' });
+                container.appendChild(wrap);
+            }
+
+            while (wrap.children.length > pdfDoc.numPages * 2) {
+                wrap.lastChild.remove();
+            }
 
             for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
+                if (seq !== mobileRenderSeq) return;
                 const page = await pdfDoc.getPage(pNum);
                 const baseVp = page.getViewport({ scale: 1 });
                 const scale = targetW / baseVp.width;
                 const vp = page.getViewport({ scale: scale * dpr });
 
-                const lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' }, { textContent: `Лист ${pNum} из ${pdfDoc.numPages}` });
-                const cv = mk('canvas', {
-                    width: `${Math.round(targetW)}px`,
-                    height: `${Math.round(baseVp.height * scale)}px`,
-                    background: '#fff', borderRadius: '4px', boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%'
-                });
-                cv.width = Math.round(vp.width);
-                cv.height = Math.round(vp.height);
+                let lbl = wrap.children[(pNum - 1) * 2];
+                let cv = wrap.children[(pNum - 1) * 2 + 1];
 
-                await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-                wrap.append(lbl, cv);
+                if (!lbl) {
+                    lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' });
+                    wrap.appendChild(lbl);
+                }
+                lbl.textContent = `Лист ${pNum} из ${pdfDoc.numPages}`;
+
+                if (!cv) {
+                    cv = mk('canvas', {
+                        background: '#fff', borderRadius: '4px',
+                        boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%'
+                    });
+                    wrap.appendChild(cv);
+                }
+
+                const offCv = document.createElement('canvas');
+                offCv.width = Math.round(vp.width);
+                offCv.height = Math.round(vp.height);
+
+                await page.render({ canvasContext: offCv.getContext('2d'), viewport: vp }).promise;
+                if (seq !== mobileRenderSeq) return;
+
+                cv.style.width = `${Math.round(targetW)}px`;
+                cv.style.height = `${Math.round(baseVp.height * scale)}px`;
+                cv.width = offCv.width;
+                cv.height = offCv.height;
+                cv.getContext('2d').drawImage(offCv, 0, 0);
             }
         };
 
@@ -2313,7 +2348,7 @@
                     prevBody.appendChild(frame);
                 }
                 setToolsEnabled(true);
-            }, 180);
+            }, 60);
         };
 
         const refreshSavedCardsUi = (shouldUpdatePdf = false) => {
