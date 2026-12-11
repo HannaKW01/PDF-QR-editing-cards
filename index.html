@@ -1962,7 +1962,7 @@
         refreshAvailability();
         return { el: tbl, refreshAvailability };
     }
-    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty) {
+    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery) {
         const selW = mk('div', { position: 'absolute', left: '323px', top: '224px', bottom: '0', width: '286px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
         const hdrBar = mk('div', { width: '284px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
         const hTbl = mk('table', { width: '273px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
@@ -1995,18 +1995,20 @@
 
         const render = (items) => {
             tbody.textContent = '';
-            if (!items || !items.length) {
+            const q = getSearchQuery ? getSearchQuery() : '';
+            const visibleItems = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
+            if (!visibleItems.length) {
                 allChk.checked = false;
                 allChk.indeterminate = false;
                 allChk.disabled = true;
                 return;
             }
             allChk.disabled = false;
-            const inPdfCount = items.filter((x) => x.inPdf).length;
-            allChk.checked = inPdfCount === items.length;
-            allChk.indeterminate = inPdfCount > 0 && inPdfCount < items.length;
+            const inPdfCount = visibleItems.filter((x) => x.inPdf).length;
+            allChk.checked = inPdfCount === visibleItems.length;
+            allChk.indeterminate = inPdfCount > 0 && inPdfCount < visibleItems.length;
 
-            items.forEach((en, idx) => {
+            visibleItems.forEach((en, idx) => {
                 const bg = idx % 2 === 0 ? '#121216' : '#17171d';
                 const tr = mk('tr', { background: bg });
                 const tdB = { padding: '4px 4px', borderBottom: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' };
@@ -2082,7 +2084,7 @@
 
         return { el: selW, render };
     }
-    function buildMainView(pd, uiState, activeShop) {
+    function buildMainView(pd, uiState, activeShop, getSearchQuery) {
         const rows = pd.rows, meta = analyzeMeta(pd);
         const cont = mk('div', { position: 'relative', flex: '1', minHeight: '0', overflow: 'hidden' }, { className: 'qr-main-cont' });
 
@@ -2632,9 +2634,15 @@
             if (loaderEl) loaderEl.style.display = 'none';
         };
 
+        const matchesSearch = (label) => {
+            const q = getSearchQuery ? getSearchQuery() : '';
+            if (!q) return true;
+            return String(label || '').toLowerCase().includes(q);
+        };
+
         const updatePreview = async () => {
             if (prevTimer) clearTimeout(prevTimer);
-            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf);
+            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
             if (!activeForPdf.length) {
                 if (uiState && uiState.currentPdfUrl) {
                     URL.revokeObjectURL(uiState.currentPdfUrl);
@@ -2808,6 +2816,7 @@
                 let changed = false;
                 if (cardId === '__ALL__') {
                     uiState.savedCards.forEach((c) => {
+                        if (!matchesSearch(c.title)) return;
                         if (Boolean(c.inPdf) !== Boolean(checked)) {
                             c.inPdf = Boolean(checked);
                             changed = true;
@@ -2844,7 +2853,8 @@
                 target.count = newQty;
                 saveShopCards(activeShop, uiState.savedCards);
                 refreshSavedCardsUi(Boolean(target.inPdf));
-            }
+            },
+            getSearchQuery
         );
         const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '311px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
         const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' });
@@ -2983,9 +2993,11 @@
             tr.append(tdSide, tdI, tdOr, tdPct, tdChk, tdPlus);
         };
 
+        let visRowIdx = 0;
         rows.forEach((p, i) => {
-            const bg = i % 2 === 0 ? '#121216' : '#17171d';
             const b = p.label || '—';
+            if (!matchesSearch(b)) return;
+            const bg = (visRowIdx++) % 2 === 0 ? '#121216' : '#17171d';
             const hasPair = Boolean(p.start && p.finish);
             const slotsToRender = Array.of();
             if (p.start) slotsToRender.push({ obj: p.start, st: st.at(i).s, title: hasPair ? `${b} (старт)` : b, tag: (hasPair || p.start.hasSide) ? 'СТАРТ' : '' });
@@ -3012,7 +3024,14 @@
 
         updUi();
         refreshSavedCardsUi(false);
-        return { leftEl: cont, prevBox, prevBody };
+        return {
+            leftEl: cont,
+            prevBox,
+            prevBody,
+            applySearchFilter: () => {
+                refreshSavedCardsUi(true);
+            }
+        };
     }
     const fileVectorsCache = new Map();
 
@@ -3169,6 +3188,10 @@
                 }
                 .qr-top-bar > div:first-child > button {
                     width: 100% !important;
+                }
+                .qr-search-wrap {
+                    width: 100% !important;
+                    order: 9 !important;
                 }
                 .qr-status-lbl {
                     width: 100% !important;
@@ -3333,6 +3356,62 @@
         csvBtn.style.border = '1px solid #444';
         csvBtn.style.cursor = 'not-allowed';
 
+        let searchQuery = '';
+        let activeViewCtrl = null;
+        const getSearchQuery = () => searchQuery;
+
+        const searchWrap = mk('div', {
+            position: 'relative', display: 'inline-flex', alignItems: 'center',
+            width: '190px', height: '27px', background: '#121216',
+            border: '1px solid #444', borderRadius: '5px', padding: '0 6px',
+            boxSizing: 'border-box', gap: '5px'
+        }, { className: 'qr-search-wrap' });
+
+        const searchIcon = svgEl('svg', {
+            width: '13', height: '13', viewBox: '0 0 24 24', fill: 'none',
+            stroke: '#888', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+        });
+        searchIcon.style.flexShrink = '0';
+        searchIcon.append(
+            svgEl('circle', { cx: '11', cy: '11', r: '7' }),
+            svgEl('line', { x1: '20', y1: '20', x2: '16.2', y2: '16.2' })
+        );
+
+        const searchInp = mk('input', {
+            flex: '1', minWidth: '0', height: '100%', background: 'transparent',
+            border: 'none', outline: 'none', color: '#e6e6e6',
+            fontFamily: 'monospace', fontSize: '12px', padding: '0'
+        }, { type: 'text', placeholder: 'Поиск ячейки...', title: 'Фильтр по названию ячейки (таблица, карточки, предпросмотр)' });
+
+        const searchClearBtn = mk('button', {
+            display: 'none', alignItems: 'center', justifyContent: 'center',
+            width: '16px', height: '16px', padding: '0', background: 'transparent',
+            border: 'none', color: '#888', fontSize: '14px', lineHeight: '1',
+            cursor: 'pointer', flexShrink: '0'
+        }, { type: 'button', textContent: '×', title: 'Очистить поиск' });
+
+        const handleSearchChange = async () => {
+            searchQuery = searchInp.value.trim().toLowerCase();
+            searchClearBtn.style.display = searchQuery ? 'inline-flex' : 'none';
+            if (!currentPaired.rows.length) return;
+            const view = buildMainView(currentPaired, shopUiState, activeShop, getSearchQuery);
+            activeViewCtrl = view;
+            leftHost.textContent = '';
+            leftHost.appendChild(view.leftEl);
+            view.applySearchFilter();
+        };
+
+        searchInp.onfocus = () => { searchWrap.style.borderColor = ACCENT; };
+        searchInp.onblur = () => { searchWrap.style.borderColor = '#444'; };
+        searchInp.oninput = handleSearchChange;
+        searchClearBtn.onclick = () => {
+            searchInp.value = '';
+            handleSearchChange();
+            searchInp.focus();
+        };
+
+        searchWrap.append(searchIcon, searchInp, searchClearBtn);
+
         const workspace = mk('div', { position: 'relative', flex: '1', minHeight: '0', display: 'flex', gap: '12px', overflow: 'hidden' }, { className: 'qr-workspace' });
         const leftHost = mk('div', { width: '609px', flexShrink: '0', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-left-host' });
         const rightHost = mk('div', { flex: '1', minWidth: '280px', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-right-host' });
@@ -3384,7 +3463,8 @@
                 currentPaired = pairRows(rawCombined);
                 updateHeaderLabels();
 
-                const view = buildMainView(currentPaired, shopUiState, activeShop);
+                const view = buildMainView(currentPaired, shopUiState, activeShop, getSearchQuery);
+                activeViewCtrl = view;
                 leftHost.textContent = '';
                 leftHost.appendChild(view.leftEl);
                 if (!rightHost.contains(view.prevBox)) {
@@ -3547,7 +3627,7 @@
         });
 
         const statusLbl = mk('div', { marginLeft: 'auto', fontSize: '11px', fontFamily: 'monospace', color: '#9e9eb3', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, { className: 'qr-status-lbl', textContent: '' });
-        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, statusLbl);
+        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, searchWrap, statusLbl);
         outerFrame.append(topBar, workspace);
         document.body.appendChild(outerFrame);
 
