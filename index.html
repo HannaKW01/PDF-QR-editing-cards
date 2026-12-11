@@ -34,13 +34,16 @@
     let shopMenuOpen = false;
 
     const parsedCache = new Map();
+    const defaultSpoilers = () => ({ filters: true, main: false, cards: false, preview: true });
+
     let shopUiState = {
         shop: '',
         flt: { initialized: false },
         slots: new Map(),
         savedCards: Array.of(),
         currentPdfUrl: null,
-        previewDom: null
+        previewDom: null,
+        spoilers: defaultSpoilers()
     };
 
     const openDb = () => new Promise((res, rej) => {
@@ -152,7 +155,6 @@
         } catch (e) {}
         return memCardsStore.get(shopId) || Array.of();
     };
-
     const pickFiles = (accept, multiple) => new Promise((res, rej) => {
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = accept || '*/*'; inp.multiple = Boolean(multiple); inp.style.display = 'none';
@@ -255,7 +257,7 @@
     const mul = (a, b) => Array.of(
         a.at(0) * b.at(0) + a.at(1) * b.at(2), a.at(0) * b.at(1) + a.at(1) * b.at(3),
         a.at(2) * b.at(0) + a.at(3) * b.at(2), a.at(2) * b.at(1) + a.at(3) * b.at(3),
-        a.at(4) * b.at(0) + a.at(5) * b.at(2) + b.at(4), a.at(4) * b.at(1) + a.at(5) * b.at(3) + b.at(5)
+        a.at(4) * b.at(0) + a.at(5) * b.at(2) + a.at(4), a.at(4) * b.at(1) + a.at(5) * b.at(3) + b.at(5)
     );
     const pt = (m, x, y) => ({ x: x * m.at(0) + y * m.at(2) + m.at(4), y: x * m.at(1) + y * m.at(3) + m.at(5) });
 
@@ -737,6 +739,7 @@
         }
         return pdfBlob;
     }
+
     const parseCmapText = (cTxt, cmap) => {
         const hexToStr = (h) => {
             const clean = h.replace(/\s+/g, '');
@@ -869,7 +872,6 @@
                 extraChunks.push(bodyTxt.slice(startP, endP));
             }
         }
-
         let fallbackResBody = '<< >>';
         for (const o of objs) {
             const raw = getObjRaw(o.id);
@@ -951,7 +953,6 @@
                 parseCmapText(raw, cmap);
             }
         }
-
         let dbgTexts = 0, dbgPaths = 0, dbgImgs = 0;
         for (const pObj of pageObjs) {
             let fullStream = '';
@@ -1034,6 +1035,7 @@
         rows._dbg = { pages: pageObjs.length, texts: dbgTexts, paths: dbgPaths, imgs: dbgImgs };
         return rows;
     };
+
     const parseProps = (lbl) => {
         let rest = String(lbl || '').trim(), equip = 'island', color = '';
         if (rest.startsWith('С.')) { equip = 'wall'; rest = rest.slice(2); }
@@ -1149,7 +1151,6 @@
         if (ta.sideRank !== tb.sideRank) return ta.sideRank - tb.sideRank;
         return (b.pct || 100) - (a.pct || 100);
     };
-
     const mk = (tag, st, pr) => {
         const el = document.createElement(tag);
         if (st) Object.assign(el.style, st);
@@ -1158,10 +1159,47 @@
     };
 
     const svgEl = (tag, attrs) => {
-        const ns = 'http:' + '//www.w3.org' + '/2000/svg';
+        const ns = 'http:' + 'https://w3.org' + '/2000/svg';
         const el = document.createElementNS(ns, tag);
         for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
         return el;
+    };
+
+    const makeSpoilerBtn = (isCollapsedInit, onToggle) => {
+        let collapsed = Boolean(isCollapsedInit);
+        const b = mk('button', {
+            display: 'none', alignItems: 'center', justifyContent: 'center',
+            width: '24px', height: '24px', padding: '0',
+            background: '#1e1e26', color: ACCENT, border: '1px solid #444',
+            borderRadius: '4px', cursor: 'pointer', flexShrink: '0', verticalAlign: 'middle'
+        }, {
+            type: 'button',
+            className: 'qr-mob-spoiler-btn',
+            title: collapsed ? 'Развернуть блок' : 'Свернуть блок'
+        });
+
+        const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        const poly = svgEl('polyline', { points: collapsed ? '9 6 15 12 9 18' : '6 9 12 15 18 9' });
+        s.appendChild(poly);
+        b.appendChild(s);
+
+        const sync = () => {
+            poly.setAttribute('points', collapsed ? '9 6 15 12 9 18' : '6 9 12 15 18 9');
+            b.title = collapsed ? 'Развернуть блок' : 'Свернуть блок';
+        };
+
+        b.onclick = (e) => {
+            e.stopPropagation();
+            collapsed = !collapsed;
+            sync();
+            if (onToggle) onToggle(collapsed);
+        };
+
+        return {
+            el: b,
+            isCollapsed: () => collapsed,
+            setCollapsed: (v) => { collapsed = Boolean(v); sync(); }
+        };
     };
 
     const makeQrBtn = (title, onClick) => {
@@ -1338,6 +1376,7 @@
         wrap.append(numSpan, pctSign);
         return wrap;
     };
+
     const makeChkBox = (title, checkedInit, onChange) => {
         const c = mk('input', {
             width: '20px', height: '20px', minWidth: '20px', minHeight: '20px',
@@ -1440,8 +1479,7 @@
         const parsedRows = pd.rows.map((p) => parseProps(p.label));
         return { parsedRows };
     };
-
-    function createFilterTable(pd, meta, getRowOrientState, onApply, savedFlt) {
+    function createFilterTable(pd, meta, getRowOrientState, onApply, savedFlt, spoilerState) {
         const makePlusSvg = () => {
             const s = svgEl('svg', { width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.6', 'stroke-linecap': 'round' });
             s.append(svgEl('line', { x1: '12', y1: '5', x2: '12', y2: '19' }), svgEl('line', { x1: '5', y1: '12', x2: '19', y2: '12' }));
@@ -1536,12 +1574,17 @@
             padding: '4px 12px', height: '24px', fontSize: '11px', fontWeight: '700', cursor: 'pointer'
         }, { type: 'button', textContent: 'Применить' });
 
-        hBtns.append(clrBtn, appBtn);
+        const spBtn = makeSpoilerBtn(spoilerState ? spoilerState.filters : true, (collapsed) => {
+            if (spoilerState) spoilerState.filters = collapsed;
+            const box = tbl.closest('.qr-flt-box');
+            if (box) box.classList.toggle('is-collapsed', collapsed);
+        });
+
+        hBtns.append(clrBtn, appBtn, spBtn.el);
         hWrap.append(hLeftGroup, hBtns);
         thMerged.appendChild(hWrap);
         hRow.appendChild(thMerged);
         thead.appendChild(hRow);
-
         const tbody = mk('tbody');
         const gridCells = Array.of();
         for (let r = 0; r < 4; r++) {
@@ -1738,211 +1781,6 @@
 
         cellNum3.appendChild(makeDisabledNumBox());
         cellNum4.appendChild(makeDisabledNumBox());
-        const expandTokenNums = (tok) => {
-            const res = new Set();
-            if (tok.hasRange && isRangeValid(tok.v1, tok.v2)) {
-                const [x, y] = cmpNumStr(tok.v1, tok.v2) > 0 ? Array.of(tok.v2, tok.v1) : Array.of(tok.v1, tok.v2);
-                const isP = x.includes('.') || y.includes('.');
-                for (const n of availNumsOrdered) {
-                    if (n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0) res.add(n);
-                }
-            } else if (!tok.hasRange && isSingleNumValid(tok.v1)) {
-                res.add(tok.v1.trim());
-            }
-            return res;
-        };
-
-        const getCoveredNums = (excludeIdx = -1) => {
-            const covered = new Set();
-            savedFlt.numTokens.forEach((t, i) => {
-                if (i === excludeIdx) return;
-                for (const n of expandTokenNums(t)) covered.add(n);
-            });
-            return covered;
-        };
-
-        const isTokenValidAndNew = (tok, idx) => {
-            const ok = tok.hasRange ? isRangeValid(tok.v1, tok.v2) : isSingleNumValid(tok.v1);
-            if (!ok) return false;
-            const covered = getCoveredNums(idx);
-            const myNums = expandTokenNums(tok);
-            return Array.from(myNums).some((n) => !covered.has(n));
-        };
-
-        const makeMiniInp = (initVal, tok, idx, isSecond, onInput, onCommit) => {
-            const inp = mk('input', {
-                width: `${Math.max(1, String(initVal || '').length)}ch`,
-                minWidth: '1ch', maxWidth: '6ch', height: '20px',
-                background: '#1e1e26', border: '1px solid #444', borderRadius: '4px',
-                color: ACCENT, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700',
-                textAlign: 'center', padding: '0 4px', outline: 'none', boxSizing: 'content-box'
-            }, { type: 'text', value: initVal || '' });
-
-            const syncColor = () => {
-                inp.style.width = `${Math.max(1, inp.value.length)}ch`;
-                if (!inp.value || tok.committed) {
-                    inp.style.color = ACCENT;
-                    return;
-                }
-                const val = inp.value.trim();
-                const covered = getCoveredNums(idx);
-                if (!tok.hasRange) {
-                    inp.style.color = (isSingleNumValid(val) && !covered.has(val)) ? ACCENT : '#ff5c77';
-                } else if (!isSecond) {
-                    inp.style.color = isSingleNumValid(val) ? ACCENT : '#ff5c77';
-                } else {
-                    const rangeOk = isRangeValid(tok.v1, val);
-                    const hasNew = rangeOk && Array.from(expandTokenNums({ hasRange: true, v1: tok.v1, v2: val })).some((n) => !covered.has(n));
-                    inp.style.color = (isSingleNumValid(val) && (!tok.v1 || hasNew)) ? ACCENT : '#ff5c77';
-                }
-            };
-            syncColor();
-
-            inp.onfocus = () => {
-                tok.committed = false;
-                inp.style.borderColor = ACCENT;
-                syncColor();
-            };
-            inp.oninput = () => {
-                inp.value = inp.value.replace(/[^\d.]/g, '').slice(0, 6);
-                if (onInput) onInput(inp.value);
-                syncColor();
-            };
-            inp.onkeydown = (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    inp.blur();
-                }
-            };
-            inp.onblur = (e) => {
-                inp.style.borderColor = '#444';
-                if (onCommit) onCommit(e.relatedTarget);
-            };
-            return inp;
-        };
-        const addPlusBtn = mk('button', {
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px',
-            padding: '0', background: '#25252e', color: '#ccc', border: '1px solid #444', borderRadius: '4px',
-            cursor: 'pointer', flexShrink: '0'
-        }, { type: 'button', title: 'Добавить номер или диапазон' });
-        addPlusBtn.appendChild(makePlusSvg());
-        addPlusBtn.onmouseenter = () => { if (!addPlusBtn.disabled) { addPlusBtn.style.borderColor = ACCENT; addPlusBtn.style.color = ACCENT; } };
-        addPlusBtn.onmouseleave = () => { if (!addPlusBtn.disabled) { addPlusBtn.style.borderColor = '#444'; addPlusBtn.style.color = '#ccc'; } };
-
-        const renderNumTokens = (focusTarget = null) => {
-            numContainer.textContent = '';
-            savedFlt.numTokens.forEach((tok, idx) => {
-                if (idx > 0) {
-                    numContainer.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700', userSelect: 'none' }, { textContent: ',' }));
-                }
-                const chip = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '2px', flexShrink: '0' });
-
-                const commitToken = (nextFocused) => {
-                    if (nextFocused && chip.contains(nextFocused)) return;
-                    if (!isTokenValidAndNew(tok, idx)) {
-                        savedFlt.numTokens.splice(idx, 1);
-                        renderNumTokens();
-                        return;
-                    }
-                    tok.committed = true;
-                    if (tok.hasRange) {
-                        const rangeSet = expandTokenNums(tok);
-                        savedFlt.numTokens = savedFlt.numTokens.filter((other, oIdx) => {
-                            if (oIdx === idx) return true;
-                            const otherNums = expandTokenNums(other);
-                            return Array.from(otherNums).some((n) => !rangeSet.has(n));
-                        });
-                    }
-                    renderNumTokens();
-                };
-
-                const inp1 = makeMiniInp(tok.v1, tok, idx, false, (val) => { tok.v1 = val; }, commitToken);
-                chip.appendChild(inp1);
-
-                if (!tok.hasRange) {
-                    const dashBtn = mk('button', {
-                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '16px', height: '22px',
-                        padding: '0', background: '#1e1e26', color: '#9e9eb3', border: '1px solid #444', borderRadius: '3px',
-                        cursor: 'pointer', fontFamily: 'monospace', fontSize: '12px', fontWeight: '700'
-                    }, { type: 'button', title: 'Задать диапазон (-)', textContent: '-' });
-                    dashBtn.onmousedown = (e) => {
-                        e.preventDefault();
-                        tok.hasRange = true;
-                        tok.committed = false;
-                        renderNumTokens({ idx, field: 'v2' });
-                    };
-                    chip.appendChild(dashBtn);
-                } else {
-                    chip.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700', userSelect: 'none' }, { textContent: '-' }));
-                    const inp2 = makeMiniInp(tok.v2, tok, idx, true, (val) => { tok.v2 = val; }, commitToken);
-                    chip.appendChild(inp2);
-                    if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v2') {
-                        setTimeout(() => inp2.focus(), 0);
-                    }
-                }
-
-                if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v1') {
-                    setTimeout(() => inp1.focus(), 0);
-                }
-                numContainer.appendChild(chip);
-            });
-
-            addPlusBtn.disabled = availNumsSet.size === 0;
-            addPlusBtn.style.opacity = availNumsSet.size === 0 ? '0.4' : '1';
-            addPlusBtn.style.cursor = availNumsSet.size === 0 ? 'not-allowed' : 'pointer';
-            numContainer.appendChild(addPlusBtn);
-        };
-
-        addPlusBtn.onclick = () => {
-            if (addPlusBtn.disabled) return;
-            savedFlt.numTokens.push({ v1: '', hasRange: false, v2: '', committed: false });
-            renderNumTokens({ idx: savedFlt.numTokens.length - 1, field: 'v1' });
-        };
-        const getAvailableSlots = () => {
-            const out = Array.of();
-            pd.rows.forEach((p, i) => {
-                const pr = meta.parsedRows.at(i);
-                const rState = getRowOrientState ? getRowOrientState(i) : { s: true, f: true };
-                if (p.start && rState.s) out.push({ pr, side: 'start', hasSide: Boolean(p.start.hasSide) });
-                if (p.finish && rState.f) out.push({ pr, side: 'finish', hasSide: Boolean(p.finish.hasSide) });
-            });
-            return out;
-        };
-
-        const refreshAvailability = () => {
-            const slots = getAvailableSlots();
-            const availEquips = new Set(slots.map((x) => x.pr.equip));
-
-            for (const [k, st] of equipBtns) {
-                st.enabled = availEquips.has(k);
-                if (!st.enabled && st.active) {
-                    st.active = false;
-                    savedFlt.equips.delete(k);
-                }
-                st.paint();
-            }
-
-            const byEquip = savedFlt.equips.size ? slots.filter((x) => savedFlt.equips.has(x.pr.equip)) : Array.of();
-
-            const availColors = new Set();
-            const availSides = new Set();
-            const ints = new Set();
-            const pairs = new Set();
-
-            for (const x of byEquip) {
-                if (x.pr.color) availColors.add(x.pr.color);
-                if (x.hasSide) availSides.add(x.side);
-                if (x.pr.num) (x.pr.num.includes('.') ? pairs : ints).add(x.pr.num);
-            }
-
-            for (const [c, st] of colorBtns) {
-                st.enabled = availColors.has(c);
-                if (!st.enabled && st.active) {
-                    st.active = false;
-                    savedFlt.colors.delete(c);
-                }
-                st.paint();
-            }
 
             for (const [sId, st] of sideBtns) {
                 st.enabled = availSides.has(sId);
@@ -2017,8 +1855,21 @@
         refreshAvailability();
         return { el: tbl, refreshAvailability };
     }
-    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery) {
+    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery, spoilerState) {
         const selW = mk('div', { position: 'absolute', left: '323px', top: '224px', bottom: '0', width: '286px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
+        if (spoilerState && spoilerState.cards) selW.classList.add('is-collapsed');
+
+        const mobTitleBar = mk('div', {
+            display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+            padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0'
+        }, { className: 'qr-mob-block-hdr' });
+        const mobTitleLbl = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700', fontFamily: 'sans-serif' }, { textContent: 'Карточки' });
+        const spBtn = makeSpoilerBtn(spoilerState ? spoilerState.cards : false, (collapsed) => {
+            if (spoilerState) spoilerState.cards = collapsed;
+            selW.classList.toggle('is-collapsed', collapsed);
+        });
+        mobTitleBar.append(mobTitleLbl, spBtn.el);
+
         const hdrBar = mk('div', { width: '284px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
         const hTbl = mk('table', { width: '273px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const hRow = mk('tr');
@@ -2046,7 +1897,7 @@
         const tbody = mk('tbody');
         tbl.appendChild(tbody);
         yScroll.appendChild(tbl);
-        selW.append(hdrBar, yScroll);
+        selW.append(mobTitleBar, hdrBar, yScroll);
 
         const render = (items) => {
             tbody.textContent = '';
@@ -2141,6 +1992,8 @@
     }
     function buildMainView(pd, uiState, activeShop, getSearchQuery) {
         const rows = pd.rows, meta = analyzeMeta(pd);
+        const spoilers = uiState.spoilers || (uiState.spoilers = defaultSpoilers());
+
         if (uiState && uiState.flt) {
             uiState.flt._onSearchInput = (rawVal) => {
                 uiState.searchQuery = String(rawVal || '').trim().toLowerCase();
@@ -2170,7 +2023,6 @@
                     orient,
                     vPct: prev ? prev.vPct : 100,
                     hPct: prev ? prev.hPct : 100,
-                    sourceFiles: prev ? prev.sourceFiles : Array.of(),
                     cb: null, orBtn: null, pctInp: null, plusBtn: null
                 };
                 if (uiState) uiState.slots.set(k, sObj);
@@ -2231,7 +2083,7 @@
 
         let prevTimer = null;
         if (!uiState.previewDom) {
-            const pBox = mk('div', { position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' });
+            const pBox = mk('div', { position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-prev-box' });
             const tBar = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6' });
 
             const titleGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '8px' });
@@ -2264,14 +2116,13 @@
                 return b;
             };
 
-            const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, onModeSwitch: null };
+            const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, onModeSwitch: null, onSpoilerToggle: null, dirty: false };
             btnModeSwitch.onclick = (e) => {
                 e.stopPropagation();
                 state.mode = state.mode === 'iframe' ? 'canvas' : 'iframe';
                 btnModeSwitch.textContent = state.mode === 'iframe' ? 'PDF' : 'Canvas';
                 if (state.onModeSwitch) state.onModeSwitch(state.mode);
             };
-
             const btnOpen = mkToolBtn('Открыть в новой вкладке', Array.of(svgEl('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }), svgEl('polyline', { points: '15 3 21 3 21 9' }), svgEl('line', { x1: '10', y1: '14', x2: '21', y2: '3' })), () => {
                 if (!state.url) return;
                 const win = window.open(state.url, '_blank');
@@ -2347,10 +2198,17 @@
                 setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
             });
 
-            btnsGroup.append(btnOpen, btnPrint, btnSave);
+            const prevSpBtn = makeSpoilerBtn(spoilers.preview, (collapsed) => {
+                spoilers.preview = collapsed;
+                pBox.classList.toggle('is-collapsed', collapsed);
+                if (!collapsed && state.onSpoilerToggle) state.onSpoilerToggle();
+            });
+            if (spoilers.preview) pBox.classList.add('is-collapsed');
+
+            btnsGroup.append(btnOpen, btnPrint, btnSave, prevSpBtn.el);
             tBar.append(titleGroup, btnsGroup);
 
-            const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' });
+            const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }, { className: 'qr-prev-wrap' });
             const pBody = mk('div', { flex: '1', minHeight: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121216', position: 'relative', overflow: 'hidden' }, { className: 'qr-prev-body' });
             const eMsg = mk('div', { color: '#666', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Выберите карточки для предпросмотра PDF' });
             pBody.appendChild(eMsg);
@@ -2378,10 +2236,12 @@
                 });
             };
 
-            uiState.previewDom = { box: pBox, body: pBody, loader: pLoader, emptyMsg: eMsg, state, setToolsEnabled };
+            uiState.previewDom = { box: pBox, body: pBody, loader: pLoader, emptyMsg: eMsg, state, setToolsEnabled, prevSpBtn };
         }
-        const { box: prevBox, body: prevBody, loader: prevLoader, emptyMsg, state: prevState, setToolsEnabled } = uiState.previewDom;
+        const { box: prevBox, body: prevBody, loader: prevLoader, emptyMsg, state: prevState, setToolsEnabled, prevSpBtn } = uiState.previewDom;
         prevState.shop = activeShop;
+        if (prevSpBtn) prevSpBtn.setCollapsed(spoilers.preview);
+        prevBox.classList.toggle('is-collapsed', Boolean(spoilers.preview));
         const mountEmptyPreview = () => {
             prevLoader.style.display = 'none';
             prevBody.textContent = '';
@@ -2662,6 +2522,7 @@
                 URL.revokeObjectURL(uiState.currentPdfUrl);
                 uiState.currentPdfUrl = null;
             }
+            prevState.dirty = false;
             mountEmptyPreview();
             refreshSavedCardsUi(false);
         };
@@ -2710,9 +2571,15 @@
                     URL.revokeObjectURL(uiState.currentPdfUrl);
                     uiState.currentPdfUrl = null;
                 }
+                prevState.dirty = false;
                 mountEmptyPreview();
                 return;
             }
+            if (window.innerWidth <= 900 && spoilers.preview) {
+                prevState.dirty = true;
+                return;
+            }
+            prevState.dirty = false;
             if (prevLoader) prevLoader.style.display = 'flex';
             prevTimer = setTimeout(async () => {
                 for (const c of activeForPdf) {
@@ -2767,6 +2634,9 @@
             }, 15);
         };
 
+        prevState.onSpoilerToggle = () => {
+            if (prevState.dirty) updatePreview();
+        };
         const refreshSavedCardsUi = (shouldUpdatePdf = false) => {
             if (!uiState) return;
             uiState.savedCards.sort(cmpSavedCards);
@@ -2869,7 +2739,8 @@
         };
 
         const fltBox = mk('div', { position: 'absolute', left: '0', top: '0', width: '609px', height: '212px', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-flt-box' });
-        fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null);
+        if (spoilers.filters) fltBox.classList.add('is-collapsed');
+        fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null, spoilers);
         fltBox.appendChild(fltCtrl.el);
 
         selBox = createSelectedBox(
@@ -2916,10 +2787,24 @@
                 saveShopCards(activeShop, uiState.savedCards);
                 refreshSavedCardsUi(Boolean(target.inPdf));
             },
-            getSearchQuery
+            getSearchQuery,
+            spoilers
         );
         const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '311px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
-        const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' });
+        if (spoilers.main) outerBox.classList.add('is-collapsed');
+
+        const mobMainBar = mk('div', {
+            display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+            padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0'
+        }, { className: 'qr-mob-block-hdr' });
+        const mobMainLbl = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700', fontFamily: 'sans-serif' }, { textContent: 'Ячейки' });
+        const mainSpBtn = makeSpoilerBtn(spoilers.main, (collapsed) => {
+            spoilers.main = collapsed;
+            outerBox.classList.toggle('is-collapsed', collapsed);
+        });
+        mobMainBar.append(mobMainLbl, mainSpBtn.el);
+
+        const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' }, { className: 'qr-main-xscroll' });
 
         const hdrBar = mk('div', { width: '309px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
         const hTbl = mk('table', { width: '298px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
@@ -2999,7 +2884,6 @@
         });
         hTbl.appendChild(mk('thead')).appendChild(hRow);
         hdrBar.appendChild(hTbl);
-
         const yScroll = mk('div', { width: '309px', flex: '1', minHeight: '0', overflowY: rows.length ? 'auto' : 'hidden', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
         const tbl = mk('table', { width: '298px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const tbody = mk('tbody');
@@ -3086,7 +2970,7 @@
         renderMainRows();
 
         tbl.appendChild(tbody); yScroll.appendChild(tbl);
-        xScroll.append(hdrBar, yScroll); outerBox.appendChild(xScroll);
+        xScroll.append(hdrBar, yScroll); outerBox.append(mobMainBar, xScroll);
 
         cont.append(fltBox, outerBox, selBox.el);
 
@@ -3095,10 +2979,7 @@
         return {
             leftEl: cont,
             prevBox,
-            prevBody,
-            applySearchFilter: () => {
-                refreshSavedCardsUi(true);
-            }
+            prevBody
         };
     }
     const fileVectorsCache = new Map();
@@ -3143,7 +3024,6 @@
         if (!buf) return Array.of();
         const rows = await parsePdf(buf, name);
         if (rows.length > 0) {
-            rows._cachedInPageMap = true;
             parsedCache.set(name, rows);
             await saveParsedDb(name, rows);
         }
@@ -3231,7 +3111,6 @@
                     break-after: auto !important;
                 }
             }
-
             @media (max-width: 900px) {
                 body {
                     height: auto !important;
@@ -3337,11 +3216,46 @@
                     max-width: calc(100vw - 36px) !important;
                     min-width: 220px !important;
                 }
+                .qr-mob-spoiler-btn {
+                    display: inline-flex !important;
+                }
+                .qr-mob-block-hdr {
+                    display: flex !important;
+                }
+                .qr-flt-box.is-collapsed .qr-flt-table tbody {
+                    display: none !important;
+                }
+                .qr-flt-box.is-collapsed .qr-flt-table thead tr {
+                    border-bottom: none !important;
+                }
+                .qr-outer-box.is-collapsed {
+                    height: auto !important;
+                }
+                .qr-outer-box.is-collapsed .qr-main-xscroll {
+                    display: none !important;
+                }
+                .qr-outer-box.is-collapsed .qr-mob-block-hdr {
+                    border-bottom: none !important;
+                }
+                .qr-sel-box.is-collapsed {
+                    height: auto !important;
+                }
+                .qr-sel-box.is-collapsed .qr-hdr-bar,
+                .qr-sel-box.is-collapsed .qr-y-scroll {
+                    display: none !important;
+                }
+                .qr-sel-box.is-collapsed .qr-mob-block-hdr {
+                    border-bottom: none !important;
+                }
+                .qr-prev-box.is-collapsed .qr-prev-wrap {
+                    display: none !important;
+                }
+                .qr-prev-box.is-collapsed > div:first-child {
+                    border-bottom: none !important;
+                }
             }
         `;
         document.head.appendChild(uiStyle);
-
-
         const outerFrame = mk('div', {
             width: '100%', height: '100%', background: '#891d5c', border: `1px solid ${ACCENT}`,
             borderRadius: '12px', padding: '12px', boxSizing: 'border-box',
@@ -3458,7 +3372,6 @@
             csvBtn.style.border = hasRows ? 'none' : '1px solid #444';
             csvBtn.style.cursor = hasRows ? 'pointer' : 'not-allowed';
         };
-
         const renderWorkspace = async () => {
             updateHeaderLabels();
             if (selectedFiles.length) {
@@ -3485,6 +3398,7 @@
                 loaderOv.style.display = 'none';
             }
         };
+
         const selectShop = async (shopId) => {
             activeShop = shopId;
             try {
@@ -3510,13 +3424,15 @@
                     slots: new Map(),
                     savedCards: savedRaw.map((c) => ({ ...c, inPdf: false })),
                     currentPdfUrl: null,
-                    previewDom: shopUiState.previewDom
+                    previewDom: shopUiState.previewDom,
+                    spoilers: defaultSpoilers()
                 };
                 if (shopUiState.previewDom) {
                     shopUiState.previewDom.body.textContent = '';
                     shopUiState.previewDom.body.appendChild(shopUiState.previewDom.emptyMsg);
                     shopUiState.previewDom.state.url = null;
                     shopUiState.previewDom.state.lastBlob = null;
+                    shopUiState.previewDom.state.dirty = false;
                     shopUiState.previewDom.setToolsEnabled(false);
                 }
 
@@ -3546,7 +3462,6 @@
                 loaderOv.style.display = 'none';
             }
         };
-
         const rebuildShopMenu = async () => {
             shopMenu.textContent = '';
             const allNames = await getAllAvailablePdfNames();
@@ -3575,6 +3490,7 @@
                 shopMenu.appendChild(it);
             }
         };
+
         const rebuildPdfMenu = async () => {
             pdfMenu.textContent = '';
             const allNames = await getAllAvailablePdfNames();
