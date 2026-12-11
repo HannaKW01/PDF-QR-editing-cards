@@ -2206,10 +2206,23 @@
             btnsGroup.append(btnOpen, btnSave);
             tBar.append(titleLbl, btnsGroup);
 
-            const pBody = mk('div', { flex: '1', minHeight: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121216', position: 'relative' });
+            const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' });
+            const pBody = mk('div', { flex: '1', minHeight: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121216', position: 'relative', overflow: 'hidden' }, { className: 'qr-prev-body' });
             const eMsg = mk('div', { color: '#666', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Выберите карточки для предпросмотра PDF' });
             pBody.appendChild(eMsg);
-            pBox.append(tBar, pBody);
+
+            const pLoader = mk('div', {
+                display: 'none', position: 'absolute', inset: '0', background: 'rgba(18, 18, 22, 0.55)',
+                alignItems: 'center', justifyContent: 'center', zIndex: '20', pointerEvents: 'none'
+            });
+            const pSpin = mk('div', {
+                width: '32px', height: '32px', border: '3px solid #333', borderTopColor: ACCENT, borderRadius: '50%'
+            });
+            pSpin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 750, iterations: Infinity });
+            pLoader.appendChild(pSpin);
+
+            pWrap.append(pBody, pLoader);
+            pBox.append(tBar, pWrap);
 
             const setToolsEnabled = (en) => {
                 Array.of(btnOpen, btnSave).forEach((b) => {
@@ -2221,11 +2234,12 @@
                 });
             };
 
-            uiState.previewDom = { box: pBox, body: pBody, emptyMsg: eMsg, state, setToolsEnabled };
+            uiState.previewDom = { box: pBox, body: pBody, loader: pLoader, emptyMsg: eMsg, state, setToolsEnabled };
         }
-        const { box: prevBox, body: prevBody, emptyMsg, state: prevState, setToolsEnabled } = uiState.previewDom;
+        const { box: prevBox, body: prevBody, loader: prevLoader, emptyMsg, state: prevState, setToolsEnabled } = uiState.previewDom;
         prevState.shop = activeShop;
         const mountEmptyPreview = () => {
+            prevLoader.style.display = 'none';
             prevBody.textContent = '';
             prevBody.appendChild(emptyMsg);
             prevState.url = null;
@@ -2249,7 +2263,7 @@
             const pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
             const page = await pdfDoc.getPage(1);
 
-            const renderScale = 2.5;
+            const renderScale = 2.0;
             const vp = page.getViewport({ scale: renderScale });
             const fullCv = document.createElement('canvas');
             fullCv.width = Math.round(vp.width);
@@ -2272,103 +2286,133 @@
             return sprite;
         };
 
-        const renderMobileCanvasPreview = async (activeCards, container) => {
+        const yieldFrame = () => new Promise((r) => requestAnimationFrame(r));
+
+        const renderMobileCanvasPreview = async (activeCards, container, loaderEl) => {
             const seq = ++mobileRenderSeq;
-            const valid = Array.of();
-            for (const c of activeCards) {
-                if (!c || !c.item || !c.item.cardRef) continue;
-                const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
-                for (let k = 0; k < qty; k++) valid.push(c);
-            }
-
-            const uniqueCards = Array.from(new Map(activeCards.filter((c) => c && c.item && c.item.cardRef).map((c) => [c.id, c])).values());
-            for (const uCard of uniqueCards) {
-                await getCardSprite(uCard);
-                if (seq !== mobileRenderSeq) return;
-            }
-
-            const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
-            const pages = Array.of(Array.of());
-            let cx = mL, cTop = mT, rMax = 0;
-
-            for (const en of valid) {
-                const ref = en.item.cardRef;
-                const oW = Math.max(1, ref.box.x2 - ref.box.x1);
-                const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-                const sc = (en.pct || 100) / 100;
-                const sW = oW * sc, sH = oH * sc;
-
-                if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
-                    cx = mL; cTop += rMax; rMax = 0;
-                }
-                if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
-                    pages.push(Array.of()); cx = mL; cTop = mT; rMax = 0;
-                }
-                pages.at(-1).push({ en, ref, tX: cx, tY: cTop, sW, sH });
-                cx += sW;
-                rMax = Math.max(rMax, sH);
-            }
-
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            const targetW = Math.max(260, (container.clientWidth || 320) - 24);
-            const scale = targetW / pW;
-
-            let wrap = container.firstElementChild;
-            if (!wrap || !wrap.classList.contains('qr-mob-prev-wrap')) {
+            if (!window.pdfjsLib) {
                 container.textContent = '';
-                wrap = mk('div', {
-                    width: '100%', height: '100%', overflowY: 'auto', padding: '10px',
-                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px',
-                    boxSizing: 'border-box', background: '#18181f'
-                }, { className: 'qr-mob-prev-wrap' });
-                container.appendChild(wrap);
+                container.appendChild(mk('div', { color: '#9e9eb3', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Используйте кнопку «Сохранить PDF» или «Открыть в новой вкладке»' }));
+                return;
             }
 
-            while (wrap.children.length > pages.length * 2) {
-                wrap.lastChild.remove();
-            }
+            if (loaderEl) loaderEl.style.display = 'flex';
+            await yieldFrame();
+            if (seq !== mobileRenderSeq) return;
 
-            pages.forEach((pItems, pIdx) => {
-                let lbl = wrap.children[pIdx * 2];
-                let cv = wrap.children[pIdx * 2 + 1];
-                if (!lbl) {
-                    lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' });
-                    wrap.appendChild(lbl);
-                }
-                lbl.textContent = `Лист ${pIdx + 1} из ${pages.length}`;
-
-                if (!cv) {
-                    cv = mk('canvas', {
-                        background: '#fff', borderRadius: '4px',
-                        boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%'
-                    });
-                    wrap.appendChild(cv);
+            try {
+                const valid = Array.of();
+                for (const c of activeCards) {
+                    if (!c || !c.item || !c.item.cardRef) continue;
+                    const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
+                    for (let k = 0; k < qty; k++) valid.push(c);
                 }
 
-                cv.style.width = `${Math.round(targetW)}px`;
-                cv.style.height = `${Math.round(pH * scale)}px`;
-                cv.width = Math.round(pW * scale * dpr);
-                cv.height = Math.round(pH * scale * dpr);
+                const uniqueCards = Array.from(new Map(activeCards.filter((c) => c && c.item && c.item.cardRef).map((c) => [c.id, c])).values());
+                for (const uCard of uniqueCards) {
+                    await getCardSprite(uCard);
+                    await yieldFrame();
+                    if (seq !== mobileRenderSeq) return;
+                }
 
-                const ctx = cv.getContext('2d');
-                ctx.scale(scale * dpr, scale * dpr);
-                ctx.fillStyle = '#fff';
-                ctx.fillRect(0, 0, pW, pH);
+                const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
+                const pages = Array.of(Array.of());
+                let cx = mL, cTop = mT, rMax = 0;
 
-                for (const it of pItems) {
-                    const key = `${it.en.sourceFile}_${it.ref.pageId}_${it.ref.box.x1.toFixed(1)}_${it.ref.box.y1.toFixed(1)}`;
-                    const sprite = cardSpriteCache.get(key);
-                    if (sprite) {
-                        ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
+                for (const en of valid) {
+                    const ref = en.item.cardRef;
+                    const oW = Math.max(1, ref.box.x2 - ref.box.x1);
+                    const oH = Math.max(1, ref.box.y2 - ref.box.y1);
+                    const sc = (en.pct || 100) / 100;
+                    const sW = oW * sc, sH = oH * sc;
+
+                    if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
+                        cx = mL; cTop += rMax; rMax = 0;
                     }
-                    ctx.strokeStyle = '#000';
-                    ctx.lineWidth = 0.75;
-                    ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
+                    if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
+                        pages.push(Array.of()); cx = mL; cTop = mT; rMax = 0;
+                    }
+                    pages.at(-1).push({ en, ref, tX: cx, tY: cTop, sW, sH });
+                    cx += sW;
+                    rMax = Math.max(rMax, sH);
                 }
-            });
+
+                const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+                const targetW = Math.max(240, (container.clientWidth || 320) - 16);
+                const scale = targetW / pW;
+
+                let wrap = container.firstElementChild;
+                if (!wrap || !wrap.classList.contains('qr-mob-prev-wrap')) {
+                    container.textContent = '';
+                    wrap = mk('div', {
+                        width: '100%', height: '100%', overflowY: 'auto', padding: '8px',
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px',
+                        boxSizing: 'border-box', background: '#18181f'
+                    }, { className: 'qr-mob-prev-wrap' });
+                    container.appendChild(wrap);
+                }
+
+                while (wrap.children.length > pages.length * 2) {
+                    wrap.lastChild.remove();
+                }
+
+                for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                    if (seq !== mobileRenderSeq) return;
+                    const pItems = pages[pIdx];
+
+                    let lbl = wrap.children[pIdx * 2];
+                    let cv = wrap.children[pIdx * 2 + 1];
+                    if (!lbl) {
+                        lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' });
+                        wrap.appendChild(lbl);
+                    }
+                    lbl.textContent = `Лист ${pIdx + 1} из ${pages.length}`;
+
+                    if (!cv) {
+                        cv = mk('canvas', {
+                            background: '#fff', borderRadius: '4px',
+                            boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%'
+                        });
+                        wrap.appendChild(cv);
+                    }
+
+                    const offCv = document.createElement('canvas');
+                    offCv.width = Math.round(pW * scale * dpr);
+                    offCv.height = Math.round(pH * scale * dpr);
+
+                    const ctx = offCv.getContext('2d');
+                    ctx.scale(scale * dpr, scale * dpr);
+                    ctx.fillStyle = '#fff';
+                    ctx.fillRect(0, 0, pW, pH);
+
+                    for (const it of pItems) {
+                        const key = `${it.en.sourceFile}_${it.ref.pageId}_${it.ref.box.x1.toFixed(1)}_${it.ref.box.y1.toFixed(1)}`;
+                        const sprite = cardSpriteCache.get(key);
+                        if (sprite) {
+                            ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
+                        }
+                        ctx.strokeStyle = '#000';
+                        ctx.lineWidth = 0.75;
+                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
+                    }
+
+                    cv.style.width = `${Math.round(targetW)}px`;
+                    cv.style.height = `${Math.round(pH * scale)}px`;
+                    cv.width = offCv.width;
+                    cv.height = offCv.height;
+                    cv.getContext('2d').drawImage(offCv, 0, 0);
+
+                    if (pIdx < pages.length - 1) await yieldFrame();
+                }
+            } finally {
+                if (seq === mobileRenderSeq && loaderEl) {
+                    loaderEl.style.display = 'none';
+                }
+            }
         };
 
         const updatePreview = async () => {
+            if (window.innerWidth <= 900 && prevLoader) prevLoader.style.display = 'flex';
             if (prevTimer) clearTimeout(prevTimer);
             const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf);
             if (!activeForPdf.length) {
@@ -2400,14 +2444,15 @@
 
                 prevState.url = nextUrl;
                 prevState.lastBlob = blob;
-                prevBody.textContent = '';
+                setToolsEnabled(true);
+
                 if (window.innerWidth <= 900) {
-                    await renderMobileCanvasPreview(activeForPdf, prevBody);
+                    renderMobileCanvasPreview(activeForPdf, prevBody, prevLoader);
                 } else {
+                    prevBody.textContent = '';
                     const frame = mk('iframe', { width: '100%', height: '100%', border: 'none', background: '#1e1e24', display: 'block' }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
                     prevBody.appendChild(frame);
                 }
-                setToolsEnabled(true);
             }, 60);
         };
 
@@ -2745,6 +2790,7 @@
         if (freshRows.length > 0) {
             freshRows._cachedInPageMap = true;
             parsedCache.set(name, freshRows);
+            await saveParsedDb(name, freshRows);
         }
     };
 
@@ -2865,7 +2911,13 @@
                 .qr-right-host {
                     width: 100% !important;
                     min-width: 0 !important;
-                    height: 480px !important;
+                    height: auto !important;
+                    flex: none !important;
+                }
+                .qr-prev-body {
+                    width: 100% !important;
+                    aspect-ratio: 595 / 842 !important;
+                    height: auto !important;
                     flex: none !important;
                 }
                 .qr-main-cont {
