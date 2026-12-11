@@ -119,6 +119,7 @@
     const delPdf = async (name) => {
         memStore.delete(name);
         parsedCache.delete(name);
+        fileVectorsCache.delete(name);
         try { await dbOp(STORE_NAME, 'readwrite', (st) => st.delete(name)); } catch (e) {}
         try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(name)); } catch (e) {}
     };
@@ -2248,9 +2249,14 @@
         };
 
         let mobileRenderSeq = 0;
+        let prevObserver = null;
 
         const renderMobileCanvasPreview = async (pdfBlob, container, loaderEl) => {
             const seq = ++mobileRenderSeq;
+            if (prevObserver) {
+                prevObserver.disconnect();
+                prevObserver = null;
+            }
             if (!window.pdfjsLib || !pdfBlob) {
                 container.textContent = '';
                 container.appendChild(mk('div', { color: '#9e9eb3', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Используйте кнопку «Сохранить PDF» или «Открыть в новой вкладке»' }));
@@ -2273,44 +2279,26 @@
             const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 1.75);
             const rawW = (container.clientWidth || (isMobile ? 320 : 520)) - 24;
             const targetW = isMobile ? Math.max(240, rawW) : Math.min(540, Math.max(280, rawW));
+            const estH = Math.round(targetW * (842 / 595));
 
-            let wrap = container.firstElementChild;
-            if (!wrap || !wrap.classList.contains('qr-mob-prev-wrap')) {
-                container.textContent = '';
-                wrap = mk('div', {
-                    width: '100%', height: '100%', overflowY: 'auto', padding: '8px',
-                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px',
-                    boxSizing: 'border-box', background: '#18181f'
-                }, { className: 'qr-mob-prev-wrap' });
-                container.appendChild(wrap);
-            }
+            container.textContent = '';
+            const wrap = mk('div', {
+                width: '100%', height: '100%', overflowY: 'auto', padding: '8px',
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px',
+                boxSizing: 'border-box', background: '#18181f'
+            }, { className: 'qr-mob-prev-wrap' });
+            container.appendChild(wrap);
 
-            while (wrap.children.length > pdfDoc.numPages * 2) {
-                wrap.lastChild.remove();
-            }
-
-            for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
-                if (seq !== mobileRenderSeq) return;
+            const renderedPages = new Set();
+            const renderSinglePage = async (pNum, cv) => {
+                if (seq !== mobileRenderSeq || renderedPages.has(pNum)) return;
+                renderedPages.add(pNum);
                 const page = await pdfDoc.getPage(pNum);
+                if (seq !== mobileRenderSeq) return;
+
                 const baseVp = page.getViewport({ scale: 1 });
                 const scale = targetW / baseVp.width;
                 const vp = page.getViewport({ scale: scale * dpr });
-
-                let lbl = wrap.children[(pNum - 1) * 2];
-                let cv = wrap.children[(pNum - 1) * 2 + 1];
-                if (!lbl) {
-                    lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' });
-                    wrap.appendChild(lbl);
-                }
-                lbl.textContent = `Лист ${pNum} из ${pdfDoc.numPages}`;
-
-                if (!cv) {
-                    cv = mk('canvas', {
-                        background: '#fff', borderRadius: '4px',
-                        boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%'
-                    });
-                    wrap.appendChild(cv);
-                }
 
                 const offCv = document.createElement('canvas');
                 offCv.width = Math.round(vp.width);
@@ -2324,13 +2312,40 @@
                 cv.width = offCv.width;
                 cv.height = offCv.height;
                 cv.getContext('2d').drawImage(offCv, 0, 0);
+            };
 
-                if (pNum === 1 && loaderEl) {
-                    loaderEl.style.display = 'none';
-                }
+            const canvases = Array.of();
+            for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
+                const lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' }, { textContent: `Лист ${pNum} из ${pdfDoc.numPages}` });
+                const cv = mk('canvas', {
+                    width: `${Math.round(targetW)}px`,
+                    height: `${estH}px`,
+                    background: '#fff', borderRadius: '4px',
+                    boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%'
+                });
+                cv.dataset.pageNum = String(pNum);
+                wrap.append(lbl, cv);
+                canvases.push(cv);
+            }
+
+            if (canvases.length > 0) {
+                await renderSinglePage(1, canvases[0]);
             }
             if (seq === mobileRenderSeq && loaderEl) {
                 loaderEl.style.display = 'none';
+            }
+
+            prevObserver = new IntersectionObserver((entries) => {
+                for (const entry of entries) {
+                    if (entry.isIntersecting) {
+                        const pNum = parseInt(entry.target.dataset.pageNum, 10);
+                        if (pNum) renderSinglePage(pNum, entry.target);
+                    }
+                }
+            }, { root: wrap, rootMargin: '400px 0px' });
+
+            for (const cv of canvases) {
+                prevObserver.observe(cv);
             }
         };
 
@@ -2349,16 +2364,24 @@
             prevTimer = setTimeout(async () => {
                 for (const c of activeForPdf) {
                     if (c.sourceFile) {
-                        await ensurePageCacheForFile(c.sourceFile);
-                        const freshList = parsedCache.get(c.sourceFile) || Array.of();
-                        const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
-                        const match = freshList.find((r) => {
-                            if (r.label !== targetLbl || r.orient !== c.orient || !r.cardRef) return false;
-                            if (c.savedCardRef && c.savedCardRef.box) {
-                                return Math.abs(r.cardRef.box.x1 - c.savedCardRef.box.x1) < 1.5 && Math.abs(r.cardRef.box.y1 - c.savedCardRef.box.y1) < 1.5;
-                            }
-                            return true;
-                        });
+                        const freshList = await ensurePageCacheForFile(c.sourceFile);
+                        let match = null;
+                        if (c.savedCardRef && c.savedCardRef.box) {
+                            const b = c.savedCardRef.box;
+                            match = freshList.find((r) =>
+                                r.cardRef &&
+                                r.orient === c.orient &&
+                                Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
+                                Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
+                                Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
+                                Math.abs(r.cardRef.box.y2 - b.y2) < 2
+                            );
+                        }
+                        if (!match) {
+                            const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
+                            const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
+                            match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
+                        }
                         if (match) c.item = { cardRef: match.cardRef };
                     }
                 }
@@ -2696,8 +2719,10 @@
         refreshSavedCardsUi(false);
         return { leftEl: cont, prevBox, prevBody };
     }
+    const fileVectorsCache = new Map();
+
     const ensurePageCacheForFile = async (name) => {
-        if (parsedCache.has(name) && parsedCache.get(name)._cachedInPageMap) return;
+        if (fileVectorsCache.has(name)) return fileVectorsCache.get(name);
         let buf = null;
         if (memStore.has(name) && memStore.get(name).buf) {
             buf = memStore.get(name).buf;
@@ -2708,13 +2733,12 @@
                 buf = rec.buf;
             }
         }
-        if (!buf) return;
+        if (!buf) return Array.of();
         const freshRows = await parsePdf(buf, name, true);
         if (freshRows.length > 0) {
-            freshRows._cachedInPageMap = true;
-            parsedCache.set(name, freshRows);
-            await saveParsedDb(name, freshRows);
+            fileVectorsCache.set(name, freshRows);
         }
+        return freshRows;
     };
 
     const loadAndParseByName = async (name) => {
@@ -3173,6 +3197,7 @@
                 const picked = await pickFiles('.pdf', true);
                 for (const f of picked) {
                     parsedCache.delete(f.name);
+                    fileVectorsCache.delete(f.name);
                     try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(f.name)); } catch (e) {}
                     await savePdf(f.name, f.buf);
                 }
