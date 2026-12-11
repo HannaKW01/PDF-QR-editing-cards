@@ -2281,18 +2281,26 @@
             const targetW = isMobile ? Math.max(240, rawW) : Math.min(540, Math.max(280, rawW));
             const estH = Math.round(targetW * (842 / 595));
 
-            container.textContent = '';
-            const wrap = mk('div', {
-                width: '100%', height: '100%', overflowY: 'auto', padding: '8px',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px',
-                boxSizing: 'border-box', background: '#18181f'
-            }, { className: 'qr-mob-prev-wrap' });
-            container.appendChild(wrap);
+            let wrap = container.firstElementChild;
+            if (!wrap || !wrap.classList.contains('qr-mob-prev-wrap')) {
+                container.textContent = '';
+                wrap = mk('div', {
+                    width: '100%', height: '100%', overflowY: 'auto', padding: '8px',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px',
+                    boxSizing: 'border-box', background: '#18181f'
+                }, { className: 'qr-mob-prev-wrap' });
+                container.appendChild(wrap);
+            }
+
+            while (wrap.children.length > pdfDoc.numPages * 2) {
+                wrap.lastChild.remove();
+            }
 
             const renderedPages = new Set();
             const renderSinglePage = async (pNum, cv) => {
                 if (seq !== mobileRenderSeq || renderedPages.has(pNum)) return;
                 renderedPages.add(pNum);
+
                 const page = await pdfDoc.getPage(pNum);
                 if (seq !== mobileRenderSeq) return;
 
@@ -2312,25 +2320,50 @@
                 cv.width = offCv.width;
                 cv.height = offCv.height;
                 cv.getContext('2d').drawImage(offCv, 0, 0);
+                cv.dataset.hasFrame = '1';
             };
 
             const canvases = Array.of();
             for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
-                const lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' }, { textContent: `Лист ${pNum} из ${pdfDoc.numPages}` });
-                const cv = mk('canvas', {
-                    width: `${Math.round(targetW)}px`,
-                    height: `${estH}px`,
-                    background: '#fff', borderRadius: '4px',
-                    boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%'
-                });
+                let lbl = wrap.children[(pNum - 1) * 2];
+                let cv = wrap.children[(pNum - 1) * 2 + 1];
+
+                if (!lbl) {
+                    lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' });
+                    wrap.appendChild(lbl);
+                }
+                lbl.textContent = `Лист ${pNum} из ${pdfDoc.numPages}`;
+
+                if (!cv) {
+                    cv = mk('canvas', {
+                        width: `${Math.round(targetW)}px`,
+                        height: `${estH}px`,
+                        background: '#fff', borderRadius: '4px',
+                        boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%'
+                    });
+                    wrap.appendChild(cv);
+                } else if (!cv.dataset.hasFrame) {
+                    cv.style.width = `${Math.round(targetW)}px`;
+                    cv.style.height = `${estH}px`;
+                }
                 cv.dataset.pageNum = String(pNum);
-                wrap.append(lbl, cv);
                 canvases.push(cv);
             }
 
-            if (canvases.length > 0) {
-                await renderSinglePage(1, canvases[0]);
+            const viewTop = wrap.scrollTop;
+            const viewBottom = viewTop + (wrap.clientHeight || estH);
+            const visibleList = canvases.filter((cv) => {
+                const top = cv.offsetTop;
+                const bot = top + (cv.offsetHeight || estH);
+                return bot >= viewTop - 200 && top <= viewBottom + 200;
+            });
+
+            const initialPages = visibleList.length ? visibleList : (canvases.length ? [canvases[0]] : Array.of());
+            for (const cv of initialPages) {
+                const pNum = parseInt(cv.dataset.pageNum, 10);
+                if (pNum) await renderSinglePage(pNum, cv);
             }
+
             if (seq === mobileRenderSeq && loaderEl) {
                 loaderEl.style.display = 'none';
             }
