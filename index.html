@@ -2252,7 +2252,7 @@
 
         const getCardSprite = async (card) => {
             const ref = card.item.cardRef;
-            const key = `${card.sourceFile}_${ref.pageId}_${ref.box.x1.toFixed(1)}_${ref.box.y1.toFixed(1)}`;
+            const key = `${card.title}_${card.sourceFile}_${ref.pageId}_${ref.box.x1.toFixed(1)}_${ref.box.y1.toFixed(1)}`;
             if (cardSpriteCache.has(key)) return cardSpriteCache.get(key);
 
             const singleBlob = buildSelectedPdf([Object.assign({}, card, { pct: 100, count: 1 })], '');
@@ -2386,7 +2386,7 @@
                     ctx.fillRect(0, 0, pW, pH);
 
                     for (const it of pItems) {
-                        const key = `${it.en.sourceFile}_${it.ref.pageId}_${it.ref.box.x1.toFixed(1)}_${it.ref.box.y1.toFixed(1)}`;
+                        const key = `${it.en.title}_${it.en.sourceFile}_${it.ref.pageId}_${it.ref.box.x1.toFixed(1)}_${it.ref.box.y1.toFixed(1)}`;
                         const sprite = cardSpriteCache.get(key);
                         if (sprite) {
                             ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
@@ -2429,7 +2429,13 @@
                         await ensurePageCacheForFile(c.sourceFile);
                         const freshList = parsedCache.get(c.sourceFile) || Array.of();
                         const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
-                        const match = freshList.find((r) => r.label === targetLbl && r.orient === c.orient && r.cardRef);
+                        const match = freshList.find((r) => {
+                            if (r.label !== targetLbl || r.orient !== c.orient || !r.cardRef) return false;
+                            if (c.savedCardRef && c.savedCardRef.box) {
+                                return Math.abs(r.cardRef.box.x1 - c.savedCardRef.box.x1) < 1.5 && Math.abs(r.cardRef.box.y1 - c.savedCardRef.box.y1) < 1.5;
+                            }
+                            return true;
+                        });
                         if (match) c.item = { cardRef: match.cardRef };
                     }
                 }
