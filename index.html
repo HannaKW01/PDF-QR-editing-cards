@@ -2222,57 +2222,20 @@
                 svgEl('polyline', { points: '6 9 6 2 18 2 18 9' }),
                 svgEl('path', { d: 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2' }),
                 svgEl('rect', { x: '6', y: '14', width: '12', height: '8' })
-            ), async () => {
-                if (!state.lastBlob || !state.url) return;
-                if (window.innerWidth > 900) {
-                    const pFrame = mk('iframe', { position: 'fixed', width: '0', height: '0', border: '0', opacity: '0', pointerEvents: 'none' }, { src: state.url });
-                    pFrame.onload = () => {
-                        try {
-                            pFrame.contentWindow.focus();
-                            pFrame.contentWindow.print();
-                        } catch (err) {
-                            const win = window.open(state.url, '_blank');
-                            if (win) win.focus();
-                        }
-                        setTimeout(() => pFrame.remove(), 60000);
-                    };
-                    document.body.appendChild(pFrame);
-                    return;
-                }
-
-                if (!window.pdfjsLib) {
-                    const win = window.open(state.url, '_blank');
-                    if (win) win.focus();
-                    return;
-                }
-
-                if (prevLoader) prevLoader.style.display = 'flex';
-                try {
-                    let printHost = document.getElementById('qr-print-host');
-                    if (!printHost) {
-                        printHost = mk('div', null, { id: 'qr-print-host' });
-                        document.body.appendChild(printHost);
+            ), () => {
+                if (!state.url) return;
+                const pFrame = mk('iframe', { position: 'fixed', width: '0', height: '0', border: '0', opacity: '0', pointerEvents: 'none' }, { src: state.url });
+                pFrame.onload = () => {
+                    try {
+                        pFrame.contentWindow.focus();
+                        pFrame.contentWindow.print();
+                    } catch (err) {
+                        const win = window.open(state.url, '_blank');
+                        if (win) win.focus();
                     }
-                    printHost.textContent = '';
-
-                    window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
-                    const buf = await state.lastBlob.arrayBuffer();
-                    const pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
-
-                    for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
-                        const page = await pdfDoc.getPage(pNum);
-                        const vp = page.getViewport({ scale: 2.5 });
-                        const cv = document.createElement('canvas');
-                        cv.width = Math.round(vp.width);
-                        cv.height = Math.round(vp.height);
-                        await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-                        printHost.appendChild(cv);
-                    }
-                } finally {
-                    if (prevLoader) prevLoader.style.display = 'none';
-                }
-
-                window.print();
+                    setTimeout(() => pFrame.remove(), 60000);
+                };
+                document.body.appendChild(pFrame);
             });
 
             const btnSave = mkToolBtn('Сохранить PDF', Array.of(svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }), svgEl('polyline', { points: '7 10 12 15 17 10' }), svgEl('line', { x1: '12', y1: '15', x2: '12', y2: '3' })), () => {
@@ -3107,41 +3070,6 @@
             }
             input[type="checkbox"]:indeterminate::after {
                 content: ''; width: 10px; height: 2px; background: #fff;
-            }
-
-            #qr-print-host {
-                display: none;
-            }
-            @media print {
-                @page {
-                    size: A4 portrait;
-                    margin: 0;
-                }
-                html, body {
-                    margin: 0 !important;
-                    padding: 0 !important;
-                    background: #fff !important;
-                    height: auto !important;
-                    overflow: visible !important;
-                }
-                .qr-outer-frame {
-                    display: none !important;
-                }
-                #qr-print-host {
-                    display: block !important;
-                    width: 100% !important;
-                }
-                #qr-print-host canvas {
-                    display: block !important;
-                    width: 210mm !important;
-                    height: 297mm !important;
-                    page-break-after: always !important;
-                    break-after: page !important;
-                }
-                #qr-print-host canvas:last-child {
-                    page-break-after: auto !important;
-                    break-after: auto !important;
-                }
             }
 
             @media (max-width: 900px) {
