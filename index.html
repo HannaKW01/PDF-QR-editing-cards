@@ -1542,7 +1542,7 @@
             savedFlt.numTokens = Array.of();
             savedFlt.colors = new Set();
             savedFlt.sides = new Set();
-            savedFlt.orientMode = 'h';
+            savedFlt.orientMode = 'both';
             savedFlt.pctVal = 100;
         }
         const makeToggleBtn = (buildContent, title, isRound = false, customW = '24px', customH = '24px') => {
@@ -1617,7 +1617,7 @@
         }
         cellSide.appendChild(sideWrap);
 
-        const fltOrBtn = makeOrientSwitch('Ориентация карточек (обе / горизонтальная / вертикальная)', savedFlt.orientMode || 'h', pd.rows.length > 0, (curMode) => {
+        const fltOrBtn = makeOrientSwitch('Ориентация карточек (обе / горизонтальная / вертикальная)', savedFlt.orientMode || 'both', pd.rows.length > 0, (curMode) => {
             const nextM = curMode === 'both' ? 'h' : (curMode === 'h' ? 'v' : 'both');
             savedFlt.orientMode = nextM;
             fltOrBtn.setMode(nextM, true);
@@ -1921,9 +1921,9 @@
             savedFlt.numTokens = Array.of();
             savedFlt.colors.clear();
             savedFlt.sides.clear();
-            savedFlt.orientMode = 'h';
+            savedFlt.orientMode = 'both';
             savedFlt.pctVal = 100;
-            fltOrBtn.setMode('h', true);
+            fltOrBtn.setMode('both', true);
             fltPctCtrl.setValue(100);
             for (const st of equipBtns.values()) st.active = false;
             for (const st of colorBtns.values()) st.active = false;
@@ -2099,7 +2099,7 @@
             const makeSlotState = (slotObj, side) => {
                 const k = slotKey(p, side);
                 const prev = uiState && uiState.slots.get(k);
-                const orient = prev && prev.orient ? prev.orient : 'h';
+                const orient = prev && prev.orient ? prev.orient : 'both';
                 const hasCard = hasOrientCard(slotObj, orient);
                 const sObj = {
                     checked: prev ? Boolean(prev.checked && hasCard) : false,
@@ -2141,7 +2141,7 @@
                     if (slot) modes.add(sSt.orient);
                 }
             });
-            const mode = modes.size > 1 ? 'mix' : (modes.values().next().value || 'h');
+            const mode = modes.size > 1 ? 'mix' : (modes.values().next().value || 'both');
             hdrOrBtn.setMode(mode, true);
         };
 
@@ -2218,26 +2218,6 @@
                 }
             });
 
-            const btnPrint = mkToolBtn('Печать', Array.of(
-                svgEl('polyline', { points: '6 9 6 2 18 2 18 9' }),
-                svgEl('path', { d: 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2' }),
-                svgEl('rect', { x: '6', y: '14', width: '12', height: '8' })
-            ), () => {
-                if (!state.url) return;
-                const pFrame = mk('iframe', { position: 'fixed', width: '0', height: '0', border: '0', opacity: '0', pointerEvents: 'none' }, { src: state.url });
-                pFrame.onload = () => {
-                    try {
-                        pFrame.contentWindow.focus();
-                        pFrame.contentWindow.print();
-                    } catch (err) {
-                        const win = window.open(state.url, '_blank');
-                        if (win) win.focus();
-                    }
-                    setTimeout(() => pFrame.remove(), 60000);
-                };
-                document.body.appendChild(pFrame);
-            });
-
             const btnSave = mkToolBtn('Сохранить PDF', Array.of(svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }), svgEl('polyline', { points: '7 10 12 15 17 10' }), svgEl('line', { x1: '12', y1: '15', x2: '12', y2: '3' })), () => {
                 if (!state.lastBlob) return;
                 const dlUrl = URL.createObjectURL(state.lastBlob);
@@ -2246,7 +2226,7 @@
                 setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
             });
 
-            btnsGroup.append(btnOpen, btnPrint, btnSave);
+            btnsGroup.append(btnOpen, btnSave);
             tBar.append(titleGroup, btnsGroup);
 
             const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' });
@@ -2268,7 +2248,7 @@
             pBox.append(tBar, pWrap);
 
             const setToolsEnabled = (en) => {
-                Array.of(btnOpen, btnPrint, btnSave).forEach((b) => {
+                Array.of(btnOpen, btnSave).forEach((b) => {
                     b.disabled = !en;
                     b.style.background = en ? '#25252e' : '#1a1a20';
                     b.style.color = en ? '#e6e6e6' : '#555';
@@ -2829,7 +2809,7 @@
             const th = mk('th', thS, c.title ? { title: c.title } : null);
 
             if (c.or) {
-                hdrOrBtn = makeOrientSwitch('Переключить ориентацию для всех строк (обе / горизонтальная / вертикальная)', 'h', rows.length > 0, (curMode) => {
+                hdrOrBtn = makeOrientSwitch('Переключить ориентацию для всех строк (обе / горизонтальная / вертикальная)', 'both', rows.length > 0, (curMode) => {
                     const targetOrient = curMode === 'mix' ? 'both' : nextOrientMode(curMode);
                     rows.forEach((p, i) => {
                         for (const [slot, sSt] of Array.of([p.start, st.at(i).s], [p.finish, st.at(i).f])) {
@@ -3140,28 +3120,24 @@
                 .qr-flt-box {
                     height: auto !important;
                 }
-                .qr-flt-table, .qr-flt-table thead, .qr-flt-table thead tr, .qr-flt-table thead th {
+                .qr-flt-table, .qr-flt-table tbody, .qr-flt-table tr, .qr-flt-table td {
                     display: block !important;
                     width: 100% !important;
                 }
-                .qr-flt-table tbody {
-                    display: flex !important;
-                    flex-direction: column !important;
+                .qr-flt-table thead, .qr-flt-table thead tr, .qr-flt-table thead th {
+                    display: block !important;
                     width: 100% !important;
                 }
-                .qr-flt-table tbody tr {
-                    display: contents !important;
+                .qr-flt-table tr {
+                    height: auto !important;
+                    border-bottom: none !important;
                 }
                 .qr-flt-table td {
-                    display: block !important;
-                    width: 100% !important;
                     height: auto !important;
                     min-height: 42px !important;
                     border-right: none !important;
                     border-bottom: 1px solid #2b2b34 !important;
                 }
-                .qr-flt-table td:nth-child(1) { order: 1 !important; }
-                .qr-flt-table td:nth-child(2) { order: 2 !important; }
                 .qr-outer-box {
                     height: 360px !important;
                 }
