@@ -3423,8 +3423,6 @@
         shopUiState.searchQuery = '';
         const getSearchQuery = () => shopUiState.searchQuery || '';
 
-        searchWrap.append(searchIcon, searchInp, searchClearBtn);
-
         const workspace = mk('div', { position: 'relative', flex: '1', minHeight: '0', display: 'flex', gap: '12px', overflow: 'hidden' }, { className: 'qr-workspace' });
         const leftHost = mk('div', { width: '609px', flexShrink: '0', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-left-host' });
         const rightHost = mk('div', { flex: '1', minWidth: '280px', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-right-host' });
@@ -3477,7 +3475,6 @@
                 updateHeaderLabels();
 
                 const view = buildMainView(currentPaired, shopUiState, activeShop, getSearchQuery);
-                activeViewCtrl = view;
                 leftHost.textContent = '';
                 leftHost.appendChild(view.leftEl);
                 if (!rightHost.contains(view.prevBox)) {
