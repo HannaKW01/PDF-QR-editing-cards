@@ -2336,16 +2336,6 @@
                 for (let k = 0; k < qty; k++) valid.push(c);
             }
 
-            const uniqueMap = new Map();
-            for (const c of activeCards) {
-                if (c && c.item && c.item.cardRef) uniqueMap.set(getSpriteKey(c), c);
-            }
-
-            if (uniqueMap.size > 0) {
-                await prepareCardSprites(Array.from(uniqueMap.values()), seq);
-                if (seq !== mobileRenderSeq) return;
-            }
-
             const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
             const pages = Array.of(Array.of());
             let cx = mL, cTop = mT, rMax = 0;
@@ -2406,39 +2396,6 @@
                 wrap.lastChild.remove();
             }
 
-            const renderedPages = new Set();
-            const drawSheet = (pIdx, cv) => {
-                if (seq !== mobileRenderSeq || renderedPages.has(pIdx)) return;
-                renderedPages.add(pIdx);
-
-                const pItems = pages[pIdx];
-                const offCv = document.createElement('canvas');
-                offCv.width = Math.round(pW * scale * dpr);
-                offCv.height = Math.round(pH * scale * dpr);
-
-                const ctx = offCv.getContext('2d');
-                ctx.scale(scale * dpr, scale * dpr);
-                ctx.fillStyle = '#fff';
-                ctx.fillRect(0, 0, pW, pH);
-
-                for (const it of pItems) {
-                    const sprite = cardSpriteCache.get(getSpriteKey(it.en));
-                    if (sprite) {
-                        ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
-                    }
-                    ctx.strokeStyle = '#000';
-                    ctx.lineWidth = 0.75;
-                    ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
-                }
-
-                cv.style.width = `${Math.round(targetW)}px`;
-                cv.style.height = `${estH}px`;
-                cv.width = offCv.width;
-                cv.height = offCv.height;
-                cv.getContext('2d').drawImage(offCv, 0, 0);
-                cv.dataset.hasFrame = '1';
-            };
-
             const canvases = Array.of();
             for (let pIdx = 0; pIdx < pages.length; pIdx++) {
                 let cv = wrap.children[pIdx];
@@ -2473,31 +2430,81 @@
             wrap.onscroll = updateActivePageLabel;
             updateActivePageLabel();
 
+            const renderedPages = new Set();
+            const drawSheetsBatch = async (indices) => {
+                const toRender = indices.filter((idx) => idx >= 0 && idx < pages.length && !renderedPages.has(idx));
+                if (!toRender.length) return;
+
+                const neededMap = new Map();
+                for (const idx of toRender) {
+                    for (const it of pages[idx]) {
+                        neededMap.set(getSpriteKey(it.en), it.en);
+                    }
+                }
+
+                await prepareCardSprites(Array.from(neededMap.values()), seq);
+                if (seq !== mobileRenderSeq) return;
+
+                for (const idx of toRender) {
+                    if (renderedPages.has(idx)) continue;
+                    renderedPages.add(idx);
+
+                    const cv = canvases[idx];
+                    const pItems = pages[idx];
+                    const offCv = document.createElement('canvas');
+                    offCv.width = Math.round(pW * scale * dpr);
+                    offCv.height = Math.round(pH * scale * dpr);
+
+                    const ctx = offCv.getContext('2d');
+                    ctx.scale(scale * dpr, scale * dpr);
+                    ctx.fillStyle = '#fff';
+                    ctx.fillRect(0, 0, pW, pH);
+
+                    for (const it of pItems) {
+                        const sprite = cardSpriteCache.get(getSpriteKey(it.en));
+                        if (sprite) {
+                            ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
+                        }
+                        ctx.strokeStyle = '#000';
+                        ctx.lineWidth = 0.75;
+                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
+                    }
+
+                    cv.style.width = `${Math.round(targetW)}px`;
+                    cv.style.height = `${estH}px`;
+                    cv.width = offCv.width;
+                    cv.height = offCv.height;
+                    cv.getContext('2d').drawImage(offCv, 0, 0);
+                    cv.dataset.hasFrame = '1';
+                }
+            };
+
             const viewTop = wrap.scrollTop;
             const viewBottom = viewTop + (wrap.clientHeight || estH);
-            const visibleList = canvases.filter((cv) => {
-                const top = cv.offsetTop;
-                const bot = top + (cv.offsetHeight || estH);
-                return bot >= viewTop - 200 && top <= viewBottom + 200;
-            });
+            const visibleIndices = canvases
+                .filter((cv) => {
+                    const top = cv.offsetTop;
+                    const bot = top + (cv.offsetHeight || estH);
+                    return bot >= viewTop - 200 && top <= viewBottom + 200;
+                })
+                .map((cv) => parseInt(cv.dataset.pageIdx, 10));
 
-            const initialList = visibleList.length ? visibleList : (canvases.length ? [canvases[0]] : Array.of());
-            for (const cv of initialList) {
-                const idx = parseInt(cv.dataset.pageIdx, 10);
-                if (!Number.isNaN(idx)) drawSheet(idx, cv);
-            }
+            const initialIndices = visibleIndices.length ? visibleIndices : (canvases.length ? [0] : Array.of());
+            await drawSheetsBatch(initialIndices);
 
             if (seq === mobileRenderSeq && loaderEl) {
                 loaderEl.style.display = 'none';
             }
 
             prevObserver = new IntersectionObserver((entries) => {
+                const incoming = Array.of();
                 for (const entry of entries) {
                     if (entry.isIntersecting) {
                         const idx = parseInt(entry.target.dataset.pageIdx, 10);
-                        if (!Number.isNaN(idx)) drawSheet(idx, entry.target);
+                        if (!Number.isNaN(idx) && !renderedPages.has(idx)) incoming.push(idx);
                     }
                 }
+                if (incoming.length) drawSheetsBatch(incoming);
             }, { root: wrap, rootMargin: '400px 0px' });
 
             for (const cv of canvases) {
@@ -2516,8 +2523,7 @@
                 mountEmptyPreview();
                 return;
             }
-            const hasUncached = activeForPdf.some((c) => !c.item || !c.item.cardRef || !cardSpriteCache.has(getSpriteKey(c)));
-            if (hasUncached && prevLoader) prevLoader.style.display = 'flex';
+            if (prevLoader) prevLoader.style.display = 'flex';
 
             prevTimer = setTimeout(async () => {
                 for (const c of activeForPdf) {
