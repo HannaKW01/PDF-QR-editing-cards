@@ -2450,6 +2450,7 @@
         prevState.shop = activeShop;
         if (prevSpBtn) prevSpBtn.setCollapsed(spoilers.preview);
         prevBox.classList.toggle('is-collapsed', Boolean(spoilers.preview));
+
         const mountEmptyPreview = () => {
             prevLoader.style.display = 'none';
             prevBody.textContent = '';
@@ -2602,10 +2603,6 @@
 
             const stickyBar = shell.children[0];
             const wrap = shell.children[1];
-            }
-
-            const stickyBar = shell.children[0];
-            const wrap = shell.children[1];
 
             while (wrap.children.length > pages.length) {
                 wrap.lastChild.remove();
@@ -2726,7 +2723,6 @@
                 prevObserver.observe(cv);
             }
         };
-
         prevState.onModeSwitch = () => {
             if (!uiState) return;
             uiState.savedCards.forEach((c) => { c.inPdf = false; });
@@ -3194,6 +3190,7 @@
             prevBody
         };
     }
+
     const fileVectorsCache = new Map();
 
     const ensurePageCacheForFile = async (name) => {
@@ -3674,6 +3671,7 @@
                 loaderOv.style.display = 'none';
             }
         };
+
         const rebuildShopMenu = async () => {
             shopMenu.textContent = '';
             const allNames = await getAllAvailablePdfNames();
