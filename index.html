@@ -679,8 +679,8 @@
 
                 ops.push(
                     'q',
-                    `${it.tX.toFixed(2)} ${it.tY.toFixed(2)} ${it.sW.toFixed(2)} ${it.sH.toFixed(2)} re W n`,
                     `${sStr} 0 0 ${sStr} ${tx} ${ty} cm`,
+                    `${cx1} ${cy1} ${cw} ${ch} re W n`,
                     `${fName} Do`,
                     'Q',
                     'q',
@@ -2648,12 +2648,15 @@
                 for (const c of activeForPdf) {
                     if (c.sourceFile) {
                         const freshList = await ensurePageCacheForFile(c.sourceFile);
+                        const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
+                        const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
                         let match = null;
                         if (c.savedCardRef && c.savedCardRef.box) {
                             const b = c.savedCardRef.box;
                             match = freshList.find((r) =>
                                 r.cardRef &&
                                 r.orient === c.orient &&
+                                (r.label === targetLbl || r.label === baseLbl) &&
                                 Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
                                 Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
                                 Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
@@ -2661,8 +2664,6 @@
                             );
                         }
                         if (!match) {
-                            const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
-                            const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
                             match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
                         }
                         if (match) c.item = { cardRef: match.cardRef };
