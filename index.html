@@ -2218,6 +2218,26 @@
                 }
             });
 
+            const btnPrint = mkToolBtn('Печать', Array.of(
+                svgEl('polyline', { points: '6 9 6 2 18 2 18 9' }),
+                svgEl('path', { d: 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2' }),
+                svgEl('rect', { x: '6', y: '14', width: '12', height: '8' })
+            ), () => {
+                if (!state.url) return;
+                const pFrame = mk('iframe', { position: 'fixed', width: '0', height: '0', border: '0', opacity: '0', pointerEvents: 'none' }, { src: state.url });
+                pFrame.onload = () => {
+                    try {
+                        pFrame.contentWindow.focus();
+                        pFrame.contentWindow.print();
+                    } catch (err) {
+                        const win = window.open(state.url, '_blank');
+                        if (win) win.focus();
+                    }
+                    setTimeout(() => pFrame.remove(), 60000);
+                };
+                document.body.appendChild(pFrame);
+            });
+
             const btnSave = mkToolBtn('Сохранить PDF', Array.of(svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }), svgEl('polyline', { points: '7 10 12 15 17 10' }), svgEl('line', { x1: '12', y1: '15', x2: '12', y2: '3' })), () => {
                 if (!state.lastBlob) return;
                 const dlUrl = URL.createObjectURL(state.lastBlob);
@@ -2226,7 +2246,7 @@
                 setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
             });
 
-            btnsGroup.append(btnOpen, btnSave);
+            btnsGroup.append(btnOpen, btnPrint, btnSave);
             tBar.append(titleGroup, btnsGroup);
 
             const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' });
@@ -2248,7 +2268,7 @@
             pBox.append(tBar, pWrap);
 
             const setToolsEnabled = (en) => {
-                Array.of(btnOpen, btnSave).forEach((b) => {
+                Array.of(btnOpen, btnPrint, btnSave).forEach((b) => {
                     b.disabled = !en;
                     b.style.background = en ? '#25252e' : '#1a1a20';
                     b.style.color = en ? '#e6e6e6' : '#555';
