@@ -2250,22 +2250,23 @@
 
         let mobileRenderSeq = 0;
         let prevObserver = null;
+        const cardSpriteCache = new Map();
 
-        const renderMobileCanvasPreview = async (pdfBlob, container, loaderEl) => {
-            const seq = ++mobileRenderSeq;
-            if (prevObserver) {
-                prevObserver.disconnect();
-                prevObserver = null;
-            }
-            if (!window.pdfjsLib || !pdfBlob) {
-                container.textContent = '';
-                container.appendChild(mk('div', { color: '#9e9eb3', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Используйте кнопку «Сохранить PDF» или «Открыть в новой вкладке»' }));
-                return;
-            }
+        const getSpriteKey = (card) => {
+            const b = card.item.cardRef.box;
+            return `${card.title}||${card.sourceFile}||${card.orient}||${b.x1.toFixed(1)}_${b.y1.toFixed(1)}_${b.x2.toFixed(1)}_${b.y2.toFixed(1)}`;
+        };
+
+        const prepareCardSprites = async (uniqueCards, seq) => {
+            const missing = uniqueCards.filter((c) => !cardSpriteCache.has(getSpriteKey(c)));
+            if (!missing.length || !window.pdfjsLib) return;
+
+            const batchList = missing.map((c) => Object.assign({}, c, { pct: 100, count: 1 }));
+            const batchBlob = buildSelectedPdf(batchList, '');
+            if (!batchBlob) return;
 
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
-
-            const buf = await pdfBlob.arrayBuffer();
+            const buf = await batchBlob.arrayBuffer();
             if (seq !== mobileRenderSeq) return;
 
             const pdfDoc = await window.pdfjsLib.getDocument({
@@ -2275,11 +2276,104 @@
             }).promise;
             if (seq !== mobileRenderSeq) return;
 
+            const pW = 595, mL = 14, mT = 14, mB = 14;
+            const placements = Array.of();
+            let pageIdx = 1, cx = mL, cTop = mT, rMax = 0;
+
+            for (const c of batchList) {
+                const ref = c.item.cardRef;
+                const oW = Math.max(1, ref.box.x2 - ref.box.x1);
+                const oH = Math.max(1, ref.box.y2 - ref.box.y1);
+                if (cx > mL + 0.5 && cx + oW > pW - mL + 0.5) {
+                    cx = mL; cTop += rMax; rMax = 0;
+                }
+                if (cTop > mT + 0.5 && cTop + oH > 842 - mB + 0.5) {
+                    pageIdx++; cx = mL; cTop = mT; rMax = 0;
+                }
+                placements.push({ card: c, pageIdx, x: cx, y: cTop, w: oW, h: oH });
+                cx += oW;
+                rMax = Math.max(rMax, oH);
+            }
+
+            const renderScale = 2.2;
+            const maxPage = Math.min(pageIdx, pdfDoc.numPages);
+            for (let pNum = 1; pNum <= maxPage; pNum++) {
+                if (seq !== mobileRenderSeq) return;
+                const page = await pdfDoc.getPage(pNum);
+                const vp = page.getViewport({ scale: renderScale });
+                const pageCv = document.createElement('canvas');
+                pageCv.width = Math.round(vp.width);
+                pageCv.height = Math.round(vp.height);
+                await page.render({ canvasContext: pageCv.getContext('2d'), viewport: vp }).promise;
+                if (seq !== mobileRenderSeq) return;
+
+                for (const pl of placements) {
+                    if (pl.pageIdx !== pNum) continue;
+                    const sx = Math.max(0, Math.floor(pl.x * renderScale));
+                    const sy = Math.max(0, Math.floor(pl.y * renderScale));
+                    const sw = Math.min(pageCv.width - sx, Math.ceil(pl.w * renderScale));
+                    const sh = Math.min(pageCv.height - sy, Math.ceil(pl.h * renderScale));
+
+                    const sprite = document.createElement('canvas');
+                    sprite.width = Math.max(1, sw);
+                    sprite.height = Math.max(1, sh);
+                    sprite.getContext('2d').drawImage(pageCv, sx, sy, sw, sh, 0, 0, sw, sh);
+                    cardSpriteCache.set(getSpriteKey(pl.card), sprite);
+                }
+            }
+        };
+        const renderFastCanvasPreview = async (activeCards, container, loaderEl) => {
+            const seq = ++mobileRenderSeq;
+            if (prevObserver) {
+                prevObserver.disconnect();
+                prevObserver = null;
+            }
+
+            const valid = Array.of();
+            for (const c of activeCards) {
+                if (!c || !c.item || !c.item.cardRef) continue;
+                const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
+                for (let k = 0; k < qty; k++) valid.push(c);
+            }
+
+            const uniqueMap = new Map();
+            for (const c of activeCards) {
+                if (c && c.item && c.item.cardRef) uniqueMap.set(getSpriteKey(c), c);
+            }
+
+            if (uniqueMap.size > 0) {
+                await prepareCardSprites(Array.from(uniqueMap.values()), seq);
+                if (seq !== mobileRenderSeq) return;
+            }
+
+            const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
+            const pages = Array.of(Array.of());
+            let cx = mL, cTop = mT, rMax = 0;
+
+            for (const en of valid) {
+                const ref = en.item.cardRef;
+                const oW = Math.max(1, ref.box.x2 - ref.box.x1);
+                const oH = Math.max(1, ref.box.y2 - ref.box.y1);
+                const sc = (en.pct || 100) / 100;
+                const sW = oW * sc, sH = oH * sc;
+
+                if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
+                    cx = mL; cTop += rMax; rMax = 0;
+                }
+                if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
+                    pages.push(Array.of()); cx = mL; cTop = mT; rMax = 0;
+                }
+                pages.at(-1).push({ en, tX: cx, tY: cTop, sW, sH });
+                cx += sW;
+                rMax = Math.max(rMax, sH);
+            }
+
             const isMobile = window.innerWidth <= 900;
             const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 1.75);
             const rawW = (container.clientWidth || (isMobile ? 320 : 520)) - 24;
             const targetW = Math.max(240, rawW);
-            const estH = Math.round(targetW * (842 / 595));
+            const estH = Math.round(targetW * (pH / pW));
+            const scale = targetW / pW;
 
             let wrap = container.firstElementChild;
             if (!wrap || !wrap.classList.contains('qr-mob-prev-wrap')) {
@@ -2292,31 +2386,37 @@
                 container.appendChild(wrap);
             }
 
-            while (wrap.children.length > pdfDoc.numPages * 2) {
+            while (wrap.children.length > pages.length * 2) {
                 wrap.lastChild.remove();
             }
 
             const renderedPages = new Set();
-            const renderSinglePage = async (pNum, cv) => {
-                if (seq !== mobileRenderSeq || renderedPages.has(pNum)) return;
-                renderedPages.add(pNum);
+            const drawSheet = (pIdx, cv) => {
+                if (seq !== mobileRenderSeq || renderedPages.has(pIdx)) return;
+                renderedPages.add(pIdx);
 
-                const page = await pdfDoc.getPage(pNum);
-                if (seq !== mobileRenderSeq) return;
-
-                const baseVp = page.getViewport({ scale: 1 });
-                const scale = targetW / baseVp.width;
-                const vp = page.getViewport({ scale: scale * dpr });
-
+                const pItems = pages[pIdx];
                 const offCv = document.createElement('canvas');
-                offCv.width = Math.round(vp.width);
-                offCv.height = Math.round(vp.height);
+                offCv.width = Math.round(pW * scale * dpr);
+                offCv.height = Math.round(pH * scale * dpr);
 
-                await page.render({ canvasContext: offCv.getContext('2d'), viewport: vp }).promise;
-                if (seq !== mobileRenderSeq) return;
+                const ctx = offCv.getContext('2d');
+                ctx.scale(scale * dpr, scale * dpr);
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(0, 0, pW, pH);
+
+                for (const it of pItems) {
+                    const sprite = cardSpriteCache.get(getSpriteKey(it.en));
+                    if (sprite) {
+                        ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
+                    }
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 0.75;
+                    ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
+                }
 
                 cv.style.width = `${Math.round(targetW)}px`;
-                cv.style.height = `${Math.round(baseVp.height * scale)}px`;
+                cv.style.height = `${estH}px`;
                 cv.width = offCv.width;
                 cv.height = offCv.height;
                 cv.getContext('2d').drawImage(offCv, 0, 0);
@@ -2324,15 +2424,15 @@
             };
 
             const canvases = Array.of();
-            for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
-                let lbl = wrap.children[(pNum - 1) * 2];
-                let cv = wrap.children[(pNum - 1) * 2 + 1];
+            for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                let lbl = wrap.children[pIdx * 2];
+                let cv = wrap.children[pIdx * 2 + 1];
 
                 if (!lbl) {
                     lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' });
                     wrap.appendChild(lbl);
                 }
-                lbl.textContent = `Лист ${pNum} из ${pdfDoc.numPages}`;
+                lbl.textContent = `Лист ${pIdx + 1} из ${pages.length}`;
 
                 if (!cv) {
                     cv = mk('canvas', {
@@ -2346,7 +2446,7 @@
                     cv.style.width = `${Math.round(targetW)}px`;
                     cv.style.height = `${estH}px`;
                 }
-                cv.dataset.pageNum = String(pNum);
+                cv.dataset.pageIdx = String(pIdx);
                 canvases.push(cv);
             }
 
@@ -2358,10 +2458,10 @@
                 return bot >= viewTop - 200 && top <= viewBottom + 200;
             });
 
-            const initialPages = visibleList.length ? visibleList : (canvases.length ? [canvases[0]] : Array.of());
-            for (const cv of initialPages) {
-                const pNum = parseInt(cv.dataset.pageNum, 10);
-                if (pNum) await renderSinglePage(pNum, cv);
+            const initialList = visibleList.length ? visibleList : (canvases.length ? [canvases[0]] : Array.of());
+            for (const cv of initialList) {
+                const idx = parseInt(cv.dataset.pageIdx, 10);
+                if (!Number.isNaN(idx)) drawSheet(idx, cv);
             }
 
             if (seq === mobileRenderSeq && loaderEl) {
@@ -2371,8 +2471,8 @@
             prevObserver = new IntersectionObserver((entries) => {
                 for (const entry of entries) {
                     if (entry.isIntersecting) {
-                        const pNum = parseInt(entry.target.dataset.pageNum, 10);
-                        if (pNum) renderSinglePage(pNum, entry.target);
+                        const idx = parseInt(entry.target.dataset.pageIdx, 10);
+                        if (!Number.isNaN(idx)) drawSheet(idx, entry.target);
                     }
                 }
             }, { root: wrap, rootMargin: '400px 0px' });
@@ -2393,7 +2493,9 @@
                 mountEmptyPreview();
                 return;
             }
-            if (prevLoader) prevLoader.style.display = 'flex';
+            const hasUncached = activeForPdf.some((c) => !c.item || !c.item.cardRef || !cardSpriteCache.has(getSpriteKey(c)));
+            if (hasUncached && prevLoader) prevLoader.style.display = 'flex';
+
             prevTimer = setTimeout(async () => {
                 for (const c of activeForPdf) {
                     if (c.sourceFile) {
@@ -2431,8 +2533,8 @@
                 prevState.lastBlob = blob;
                 setToolsEnabled(true);
 
-                renderMobileCanvasPreview(blob, prevBody, prevLoader);
-            }, 20);
+                await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
+            }, 15);
         };
 
         const refreshSavedCardsUi = (shouldUpdatePdf = false) => {
@@ -3267,7 +3369,16 @@
     };
 
     if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker.register('./sw.js').then((reg) => {
+            reg.update();
+        }).catch(() => {});
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!refreshing) {
+                refreshing = true;
+                window.location.reload();
+            }
+        });
     }
 
     initApp();
