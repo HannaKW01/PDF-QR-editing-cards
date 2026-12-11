@@ -1464,8 +1464,57 @@
         const thead = mk('thead');
         const hRow = mk('tr', { height: '32px', background: '#25252e', borderBottom: '1px solid #444' });
         const thMerged = mk('th', { padding: '4px 10px', textAlign: 'left', fontWeight: '700', boxSizing: 'border-box' }, { colSpan: 2 });
-        const hWrap = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' });
-        const hTitle = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700' }, { textContent: 'Фильтры' });
+        const hWrap = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' });
+        const hLeftGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '10px', flex: '1', minWidth: '0' });
+        const hTitle = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700', flexShrink: '0' }, { textContent: 'Фильтры' });
+
+        const searchWrap = mk('div', {
+            position: 'relative', display: 'inline-flex', alignItems: 'center',
+            width: '180px', maxWidth: '100%', height: '22px', background: '#121216',
+            border: '1px solid #444', borderRadius: '4px', padding: '0 6px',
+            boxSizing: 'border-box', gap: '4px'
+        });
+
+        const searchIcon = svgEl('svg', {
+            width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none',
+            stroke: '#888', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+        });
+        searchIcon.style.flexShrink = '0';
+        searchIcon.append(
+            svgEl('circle', { cx: '11', cy: '11', r: '7' }),
+            svgEl('line', { x1: '20', y1: '20', x2: '16.2', y2: '16.2' })
+        );
+
+        const initSearchVal = savedFlt && savedFlt._rawSearch ? savedFlt._rawSearch : '';
+        const searchInp = mk('input', {
+            flex: '1', minWidth: '0', height: '100%', background: 'transparent',
+            border: 'none', outline: 'none', color: '#e6e6e6',
+            fontFamily: 'monospace', fontSize: '12px', padding: '0'
+        }, { type: 'text', value: initSearchVal, placeholder: 'Поиск ячейки...', title: 'Фильтр по названию ячейки (таблица, карточки, предпросмотр)' });
+
+        const searchClearBtn = mk('button', {
+            display: initSearchVal ? 'inline-flex' : 'none', alignItems: 'center', justifyContent: 'center',
+            width: '14px', height: '14px', padding: '0', background: 'transparent',
+            border: 'none', color: '#888', fontSize: '13px', lineHeight: '1',
+            cursor: 'pointer', flexShrink: '0'
+        }, { type: 'button', textContent: '×', title: 'Очистить поиск' });
+
+        searchInp.onfocus = () => { searchWrap.style.borderColor = ACCENT; };
+        searchInp.onblur = () => { searchWrap.style.borderColor = '#444'; };
+        searchInp.oninput = () => {
+            const val = searchInp.value;
+            if (savedFlt) savedFlt._rawSearch = val;
+            searchClearBtn.style.display = val.trim() ? 'inline-flex' : 'none';
+            if (savedFlt && savedFlt._onSearchInput) savedFlt._onSearchInput(val);
+        };
+        searchClearBtn.onclick = () => {
+            searchInp.value = '';
+            searchInp.oninput();
+            searchInp.focus();
+        };
+
+        searchWrap.append(searchIcon, searchInp, searchClearBtn);
+        hLeftGroup.append(hTitle, searchWrap);
 
         const hBtns = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '6px' });
         const clrBtn = mk('button', {
@@ -1488,7 +1537,7 @@
         }, { type: 'button', textContent: 'Применить' });
 
         hBtns.append(clrBtn, appBtn);
-        hWrap.append(hTitle, hBtns);
+        hWrap.append(hLeftGroup, hBtns);
         thMerged.appendChild(hWrap);
         hRow.appendChild(thMerged);
         thead.appendChild(hRow);
@@ -1917,6 +1966,12 @@
         };
 
         clrBtn.onclick = () => {
+            if (searchInp.value) {
+                searchInp.value = '';
+                if (savedFlt) savedFlt._rawSearch = '';
+                searchClearBtn.style.display = 'none';
+                if (savedFlt && savedFlt._onSearchInput) savedFlt._onSearchInput('');
+            }
             savedFlt.equips.clear();
             savedFlt.numTokens = Array.of();
             savedFlt.colors.clear();
@@ -2086,6 +2141,13 @@
     }
     function buildMainView(pd, uiState, activeShop, getSearchQuery) {
         const rows = pd.rows, meta = analyzeMeta(pd);
+        if (uiState && uiState.flt) {
+            uiState.flt._onSearchInput = (rawVal) => {
+                uiState.searchQuery = String(rawVal || '').trim().toLowerCase();
+                renderMainRows();
+                refreshSavedCardsUi(true);
+            };
+        }
         const cont = mk('div', { position: 'relative', flex: '1', minHeight: '0', overflow: 'hidden' }, { className: 'qr-main-cont' });
 
         const hasOrientCard = (slotObj, orientMode) => {
@@ -2993,29 +3055,35 @@
             tr.append(tdSide, tdI, tdOr, tdPct, tdChk, tdPlus);
         };
 
-        let visRowIdx = 0;
-        rows.forEach((p, i) => {
-            const b = p.label || '—';
-            if (!matchesSearch(b)) return;
-            const bg = (visRowIdx++) % 2 === 0 ? '#121216' : '#17171d';
-            const hasPair = Boolean(p.start && p.finish);
-            const slotsToRender = Array.of();
-            if (p.start) slotsToRender.push({ obj: p.start, st: st.at(i).s, title: hasPair ? `${b} (старт)` : b, tag: (hasPair || p.start.hasSide) ? 'СТАРТ' : '' });
-            if (p.finish) slotsToRender.push({ obj: p.finish, st: st.at(i).f, title: `${b} (финиш)`, tag: 'ФИНИШ' });
-            if (!slotsToRender.length) slotsToRender.push({ obj: null, st: st.at(i).s, title: b, tag: '' });
+        const renderMainRows = () => {
+            tbody.textContent = '';
+            allCbs.length = 0;
+            let visRowIdx = 0;
+            rows.forEach((p, i) => {
+                const b = p.label || '—';
+                if (!matchesSearch(b)) return;
+                const bg = (visRowIdx++) % 2 === 0 ? '#121216' : '#17171d';
+                const hasPair = Boolean(p.start && p.finish);
+                const slotsToRender = Array.of();
+                if (p.start) slotsToRender.push({ obj: p.start, st: st.at(i).s, title: hasPair ? `${b} (старт)` : b, tag: (hasPair || p.start.hasSide) ? 'СТАРТ' : '' });
+                if (p.finish) slotsToRender.push({ obj: p.finish, st: st.at(i).f, title: `${b} (финиш)`, tag: 'ФИНИШ' });
+                if (!slotsToRender.length) slotsToRender.push({ obj: null, st: st.at(i).s, title: b, tag: '' });
 
-            const span = slotsToRender.length;
-            slotsToRender.forEach((item, sIdx) => {
-                const tr = mk('tr', { background: bg });
-                if (sIdx === 0) {
-                    const tdCell = mk('td', { padding: '5px 8px', borderBottom: '1px solid #333', borderRight: 'none', color: '#9e9eb3', fontWeight: '700', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '96px', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: b, title: b });
-                    if (span > 1) tdCell.rowSpan = span;
-                    tr.append(tdCell);
-                }
-                fillSlotCells(tr, p, item.obj, item.st, item.title, item.tag, sIdx === span - 1);
-                tbody.appendChild(tr);
+                const span = slotsToRender.length;
+                slotsToRender.forEach((item, sIdx) => {
+                    const tr = mk('tr', { background: bg });
+                    if (sIdx === 0) {
+                        const tdCell = mk('td', { padding: '5px 8px', borderBottom: '1px solid #333', borderRight: 'none', color: '#9e9eb3', fontWeight: '700', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '96px', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: b, title: b });
+                        if (span > 1) tdCell.rowSpan = span;
+                        tr.append(tdCell);
+                    }
+                    fillSlotCells(tr, p, item.obj, item.st, item.title, item.tag, sIdx === span - 1);
+                    tbody.appendChild(tr);
+                });
             });
-        });
+            updUi();
+        };
+        renderMainRows();
 
         tbl.appendChild(tbody); yScroll.appendChild(tbl);
         xScroll.append(hdrBar, yScroll); outerBox.appendChild(xScroll);
@@ -3189,10 +3257,6 @@
                 .qr-top-bar > div:first-child > button {
                     width: 100% !important;
                 }
-                .qr-search-wrap {
-                    width: 100% !important;
-                    order: 9 !important;
-                }
                 .qr-status-lbl {
                     width: 100% !important;
                     margin-left: 0 !important;
@@ -3356,59 +3420,8 @@
         csvBtn.style.border = '1px solid #444';
         csvBtn.style.cursor = 'not-allowed';
 
-        let searchQuery = '';
-        let activeViewCtrl = null;
-        const getSearchQuery = () => searchQuery;
-
-        const searchWrap = mk('div', {
-            position: 'relative', display: 'inline-flex', alignItems: 'center',
-            width: '190px', height: '27px', background: '#121216',
-            border: '1px solid #444', borderRadius: '5px', padding: '0 6px',
-            boxSizing: 'border-box', gap: '5px'
-        }, { className: 'qr-search-wrap' });
-
-        const searchIcon = svgEl('svg', {
-            width: '13', height: '13', viewBox: '0 0 24 24', fill: 'none',
-            stroke: '#888', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
-        });
-        searchIcon.style.flexShrink = '0';
-        searchIcon.append(
-            svgEl('circle', { cx: '11', cy: '11', r: '7' }),
-            svgEl('line', { x1: '20', y1: '20', x2: '16.2', y2: '16.2' })
-        );
-
-        const searchInp = mk('input', {
-            flex: '1', minWidth: '0', height: '100%', background: 'transparent',
-            border: 'none', outline: 'none', color: '#e6e6e6',
-            fontFamily: 'monospace', fontSize: '12px', padding: '0'
-        }, { type: 'text', placeholder: 'Поиск ячейки...', title: 'Фильтр по названию ячейки (таблица, карточки, предпросмотр)' });
-
-        const searchClearBtn = mk('button', {
-            display: 'none', alignItems: 'center', justifyContent: 'center',
-            width: '16px', height: '16px', padding: '0', background: 'transparent',
-            border: 'none', color: '#888', fontSize: '14px', lineHeight: '1',
-            cursor: 'pointer', flexShrink: '0'
-        }, { type: 'button', textContent: '×', title: 'Очистить поиск' });
-
-        const handleSearchChange = async () => {
-            searchQuery = searchInp.value.trim().toLowerCase();
-            searchClearBtn.style.display = searchQuery ? 'inline-flex' : 'none';
-            if (!currentPaired.rows.length) return;
-            const view = buildMainView(currentPaired, shopUiState, activeShop, getSearchQuery);
-            activeViewCtrl = view;
-            leftHost.textContent = '';
-            leftHost.appendChild(view.leftEl);
-            view.applySearchFilter();
-        };
-
-        searchInp.onfocus = () => { searchWrap.style.borderColor = ACCENT; };
-        searchInp.onblur = () => { searchWrap.style.borderColor = '#444'; };
-        searchInp.oninput = handleSearchChange;
-        searchClearBtn.onclick = () => {
-            searchInp.value = '';
-            handleSearchChange();
-            searchInp.focus();
-        };
+        shopUiState.searchQuery = '';
+        const getSearchQuery = () => shopUiState.searchQuery || '';
 
         searchWrap.append(searchIcon, searchInp, searchClearBtn);
 
@@ -3495,6 +3508,7 @@
                 const savedRaw = await getSavedShopCards(shopId);
                 shopUiState = {
                     shop: shopId,
+                    searchQuery: '',
                     flt: { initialized: false },
                     slots: new Map(),
                     savedCards: savedRaw.map((c) => ({ ...c, inPdf: false })),
@@ -3627,7 +3641,7 @@
         });
 
         const statusLbl = mk('div', { marginLeft: 'auto', fontSize: '11px', fontFamily: 'monospace', color: '#9e9eb3', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, { className: 'qr-status-lbl', textContent: '' });
-        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, searchWrap, statusLbl);
+        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, statusLbl);
         outerFrame.append(topBar, workspace);
         document.body.appendChild(outerFrame);
 
