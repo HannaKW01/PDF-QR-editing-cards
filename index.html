@@ -678,8 +678,8 @@
 
                 ops.push(
                     'q',
+                    `${it.tX.toFixed(2)} ${it.tY.toFixed(2)} ${it.sW.toFixed(2)} ${it.sH.toFixed(2)} re W n`,
                     `${sStr} 0 0 ${sStr} ${tx} ${ty} cm`,
-                    `${cx1} ${cy1} ${cw} ${ch} re W n`,
                     `${fName} Do`,
                     'Q',
                     'q',
@@ -2338,7 +2338,7 @@
                 }
 
                 const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-                const targetW = Math.max(240, (container.clientWidth || 320) - 16);
+                const targetW = Math.min(540, Math.max(240, (container.clientWidth || 320) - 24));
                 const scale = targetW / pW;
 
                 let wrap = container.firstElementChild;
@@ -2452,36 +2452,7 @@
                 prevState.lastBlob = blob;
                 setToolsEnabled(true);
 
-                if (window.innerWidth <= 900) {
-                    renderMobileCanvasPreview(activeForPdf, prevBody, prevLoader);
-                } else {
-                    prevBody.textContent = '';
-                    const deskWrap = mk('div', {
-                        width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
-                        background: '#18181f', overflow: 'hidden'
-                    });
-
-                    let totalPages = 1;
-                    try {
-                        const buf = await blob.arrayBuffer();
-                        const txt = new TextDecoder('latin1').decode(new Uint8Array(buf));
-                        const mCount = txt.match(/\/Type\s*\/Pages\b[^>]*\/Count\s+(\d+)/);
-                        if (mCount) totalPages = parseInt(mCount[1], 10) || 1;
-                    } catch (e) {}
-
-                    const deskLbl = mk('div', {
-                        fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace',
-                        textAlign: 'center', padding: '6px 0 4px', background: '#18181f', flexShrink: '0'
-                    }, { textContent: `Лист 1 из ${totalPages}` });
-
-                    const frame = mk('iframe', {
-                        width: '100%', flex: '1', minHeight: '0', border: 'none',
-                        background: '#1e1e24', display: 'block'
-                    }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
-
-                    deskWrap.append(deskLbl, frame);
-                    prevBody.appendChild(deskWrap);
-                }
+                renderMobileCanvasPreview(activeForPdf, prevBody, prevLoader);
             }, 60);
         };
 
