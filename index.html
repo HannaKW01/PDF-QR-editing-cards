@@ -2375,18 +2375,34 @@
             const estH = Math.round(targetW * (pH / pW));
             const scale = targetW / pW;
 
-            let wrap = container.firstElementChild;
-            if (!wrap || !wrap.classList.contains('qr-mob-prev-wrap')) {
+            let shell = container.firstElementChild;
+            if (!shell || !shell.classList.contains('qr-prev-shell')) {
                 container.textContent = '';
-                wrap = mk('div', {
-                    width: '100%', height: '100%', overflowY: 'auto', padding: '8px',
-                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px',
+                shell = mk('div', {
+                    width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
+                    background: '#18181f', overflow: 'hidden'
+                }, { className: 'qr-prev-shell' });
+
+                const stickyBar = mk('div', {
+                    fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace',
+                    textAlign: 'center', padding: '5px 8px', background: '#18181f',
+                    borderBottom: '1px solid #2b2b34', flexShrink: '0', userSelect: 'none'
+                }, { className: 'qr-prev-sticky-lbl' });
+
+                const wrap = mk('div', {
+                    width: '100%', flex: '1', minHeight: '0', overflowY: 'auto', padding: '10px 8px',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px',
                     boxSizing: 'border-box', background: '#18181f'
                 }, { className: 'qr-mob-prev-wrap' });
-                container.appendChild(wrap);
+
+                shell.append(stickyBar, wrap);
+                container.appendChild(shell);
             }
 
-            while (wrap.children.length > pages.length * 2) {
+            const stickyBar = shell.children[0];
+            const wrap = shell.children[1];
+
+            while (wrap.children.length > pages.length) {
                 wrap.lastChild.remove();
             }
 
@@ -2425,21 +2441,13 @@
 
             const canvases = Array.of();
             for (let pIdx = 0; pIdx < pages.length; pIdx++) {
-                let lbl = wrap.children[pIdx * 2];
-                let cv = wrap.children[pIdx * 2 + 1];
-
-                if (!lbl) {
-                    lbl = mk('div', { fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace' });
-                    wrap.appendChild(lbl);
-                }
-                lbl.textContent = `Лист ${pIdx + 1} из ${pages.length}`;
-
+                let cv = wrap.children[pIdx];
                 if (!cv) {
                     cv = mk('canvas', {
                         width: `${Math.round(targetW)}px`,
                         height: `${estH}px`,
                         background: '#fff', borderRadius: '4px',
-                        boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%'
+                        boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%', flexShrink: '0'
                     });
                     wrap.appendChild(cv);
                 } else if (!cv.dataset.hasFrame) {
@@ -2449,6 +2457,21 @@
                 cv.dataset.pageIdx = String(pIdx);
                 canvases.push(cv);
             }
+
+            const updateActivePageLabel = () => {
+                if (!canvases.length) return;
+                const midY = wrap.scrollTop + wrap.clientHeight * 0.45;
+                let activeIdx = 0;
+                for (let i = 0; i < canvases.length; i++) {
+                    const cv = canvases[i];
+                    if (cv.offsetTop <= midY) activeIdx = i;
+                    else break;
+                }
+                stickyBar.textContent = `Лист ${activeIdx + 1} из ${pages.length}`;
+            };
+
+            wrap.onscroll = updateActivePageLabel;
+            updateActivePageLabel();
 
             const viewTop = wrap.scrollTop;
             const viewBottom = viewTop + (wrap.clientHeight || estH);
