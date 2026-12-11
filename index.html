@@ -1159,7 +1159,7 @@
     };
 
     const svgEl = (tag, attrs) => {
-        const ns = 'http:' + 'https://w3.org' + '/2000/svg';
+        const ns = 'http://w3.org' + '/2000/svg';
         const el = document.createElementNS(ns, tag);
         for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
         return el;
@@ -1782,8 +1782,216 @@
         cellNum3.appendChild(makeDisabledNumBox());
         cellNum4.appendChild(makeDisabledNumBox());
 
+        const expandTokenNums = (tok) => {
+            const res = new Set();
+            if (tok.hasRange && isRangeValid(tok.v1, tok.v2)) {
+                const [x, y] = cmpNumStr(tok.v1, tok.v2) > 0 ? Array.of(tok.v2, tok.v1) : Array.of(tok.v1, tok.v2);
+                const isP = x.includes('.') || y.includes('.');
+                for (const n of availNumsOrdered) {
+                    if (n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0) res.add(n);
+                }
+            } else if (!tok.hasRange && isSingleNumValid(tok.v1)) {
+                res.add(tok.v1.trim());
+            }
+            return res;
+        };
+
+        const getCoveredNums = (excludeIdx = -1) => {
+            const covered = new Set();
+            savedFlt.numTokens.forEach((t, i) => {
+                if (i === excludeIdx) return;
+                for (const n of expandTokenNums(t)) covered.add(n);
+            });
+            return covered;
+        };
+
+        const isTokenValidAndNew = (tok, idx) => {
+            const ok = tok.hasRange ? isRangeValid(tok.v1, tok.v2) : isSingleNumValid(tok.v1);
+            if (!ok) return false;
+            const covered = getCoveredNums(idx);
+            const myNums = expandTokenNums(tok);
+            return Array.from(myNums).some((n) => !covered.has(n));
+        };
+
+        const makeMiniInp = (initVal, tok, idx, isSecond, onInput, onCommit) => {
+            const inp = mk('input', {
+                width: `${Math.max(1, String(initVal || '').length)}ch`,
+                minWidth: '1ch', maxWidth: '6ch', height: '20px',
+                background: '#1e1e26', border: '1px solid #444', borderRadius: '4px',
+                color: ACCENT, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700',
+                textAlign: 'center', padding: '0 4px', outline: 'none', boxSizing: 'content-box'
+            }, { type: 'text', value: initVal || '' });
+
+            const syncColor = () => {
+                inp.style.width = `${Math.max(1, inp.value.length)}ch`;
+                if (!inp.value || tok.committed) {
+                    inp.style.color = ACCENT;
+                    return;
+                }
+                const val = inp.value.trim();
+                const covered = getCoveredNums(idx);
+                if (!tok.hasRange) {
+                    inp.style.color = (isSingleNumValid(val) && !covered.has(val)) ? ACCENT : '#ff5c77';
+                } else if (!isSecond) {
+                    inp.style.color = isSingleNumValid(val) ? ACCENT : '#ff5c77';
+                } else {
+                    const rangeOk = isRangeValid(tok.v1, val);
+                    const hasNew = rangeOk && Array.from(expandTokenNums({ hasRange: true, v1: tok.v1, v2: val })).some((n) => !covered.has(n));
+                    inp.style.color = (isSingleNumValid(val) && (!tok.v1 || hasNew)) ? ACCENT : '#ff5c77';
+                }
+            };
+            syncColor();
+
+            inp.onfocus = () => {
+                tok.committed = false;
+                inp.style.borderColor = ACCENT;
+                syncColor();
+            };
+            inp.oninput = () => {
+                inp.value = inp.value.replace(/[^\d.]/g, '').slice(0, 6);
+                if (onInput) onInput(inp.value);
+                syncColor();
+            };
+            inp.onkeydown = (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    inp.blur();
+                }
+            };
+            inp.onblur = (e) => {
+                inp.style.borderColor = '#444';
+                if (onCommit) onCommit(e.relatedTarget);
+            };
+            return inp;
+        };
+
+        const addPlusBtn = mk('button', {
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px',
+            padding: '0', background: '#25252e', color: '#ccc', border: '1px solid #444', borderRadius: '4px',
+            cursor: 'pointer', flexShrink: '0'
+        }, { type: 'button', title: 'Добавить номер или диапазон' });
+        addPlusBtn.appendChild(makePlusSvg());
+        addPlusBtn.onmouseenter = () => { if (!addPlusBtn.disabled) { addPlusBtn.style.borderColor = ACCENT; addPlusBtn.style.color = ACCENT; } };
+        addPlusBtn.onmouseleave = () => { if (!addPlusBtn.disabled) { addPlusBtn.style.borderColor = '#444'; addPlusBtn.style.color = '#ccc'; } };
+        const renderNumTokens = (focusTarget = null) => {
+            numContainer.textContent = '';
+            savedFlt.numTokens.forEach((tok, idx) => {
+                if (idx > 0) {
+                    numContainer.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700', userSelect: 'none' }, { textContent: ',' }));
+                }
+                const chip = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '2px', flexShrink: '0' });
+
+                const commitToken = (nextFocused) => {
+                    if (nextFocused && chip.contains(nextFocused)) return;
+                    if (!isTokenValidAndNew(tok, idx)) {
+                        savedFlt.numTokens.splice(idx, 1);
+                        renderNumTokens();
+                        return;
+                    }
+                    tok.committed = true;
+                    if (tok.hasRange) {
+                        const rangeSet = expandTokenNums(tok);
+                        savedFlt.numTokens = savedFlt.numTokens.filter((other, oIdx) => {
+                            if (oIdx === idx) return true;
+                            const otherNums = expandTokenNums(other);
+                            return Array.from(otherNums).some((n) => !rangeSet.has(n));
+                        });
+                    }
+                    renderNumTokens();
+                };
+
+                const inp1 = makeMiniInp(tok.v1, tok, idx, false, (val) => { tok.v1 = val; }, commitToken);
+                chip.appendChild(inp1);
+
+                if (!tok.hasRange) {
+                    const dashBtn = mk('button', {
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '16px', height: '22px',
+                        padding: '0', background: '#1e1e26', color: '#9e9eb3', border: '1px solid #444', borderRadius: '3px',
+                        cursor: 'pointer', fontFamily: 'monospace', fontSize: '12px', fontWeight: '700'
+                    }, { type: 'button', title: 'Задать диапазон (-)', textContent: '-' });
+                    dashBtn.onmousedown = (e) => {
+                        e.preventDefault();
+                        tok.hasRange = true;
+                        tok.committed = false;
+                        renderNumTokens({ idx, field: 'v2' });
+                    };
+                    chip.appendChild(dashBtn);
+                } else {
+                    chip.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700', userSelect: 'none' }, { textContent: '-' }));
+                    const inp2 = makeMiniInp(tok.v2, tok, idx, true, (val) => { tok.v2 = val; }, commitToken);
+                    chip.appendChild(inp2);
+                    if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v2') {
+                        setTimeout(() => inp2.focus(), 0);
+                    }
+                }
+
+                if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v1') {
+                    setTimeout(() => inp1.focus(), 0);
+                }
+                numContainer.appendChild(chip);
+            });
+
+            addPlusBtn.disabled = availNumsSet.size === 0;
+            addPlusBtn.style.opacity = availNumsSet.size === 0 ? '0.4' : '1';
+            addPlusBtn.style.cursor = availNumsSet.size === 0 ? 'not-allowed' : 'pointer';
+            numContainer.appendChild(addPlusBtn);
+        };
+
+        addPlusBtn.onclick = () => {
+            if (addPlusBtn.disabled) return;
+            savedFlt.numTokens.push({ v1: '', hasRange: false, v2: '', committed: false });
+            renderNumTokens({ idx: savedFlt.numTokens.length - 1, field: 'v1' });
+        };
+
+        const getAvailableSlots = () => {
+            const out = Array.of();
+            pd.rows.forEach((p, i) => {
+                const pr = meta.parsedRows.at(i);
+                const rState = getRowOrientState ? getRowOrientState(i) : { s: true, f: true };
+                if (p.start && rState.s) out.push({ pr, side: 'start', hasSide: Boolean(p.start.hasSide) });
+                if (p.finish && rState.f) out.push({ pr, side: 'finish', hasSide: Boolean(p.finish.hasSide) });
+            });
+            return out;
+        };
+
+        const refreshAvailability = () => {
+            const slots = getAvailableSlots();
+            const availEquips = new Set(slots.map((x) => x.pr.equip));
+
+            for (const [k, st] of equipBtns) {
+                st.enabled = availEquips.has(k);
+                if (!st.enabled && st.active) {
+                    st.active = false;
+                    savedFlt.equips.delete(k);
+                }
+                st.paint();
+            }
+
+            const byEquip = savedFlt.equips.size ? slots.filter((x) => savedFlt.equips.has(x.pr.equip)) : Array.of();
+
+            const availColors = new Set();
+            const availSides = new Set();
+            const ints = new Set();
+            const pairs = new Set();
+
+            for (const x of byEquip) {
+                if (x.pr.color) availColors.add(x.pr.color);
+                if (x.hasSide) availSides.add(x.side);
+                if (x.pr.num) (x.pr.num.includes('.') ? pairs : ints).add(x.pr.num);
+            }
+
+            for (const [c, st] of colorBtns) {
+                st.enabled = availColors.has(c);
+                if (!st.enabled && st.active) {
+                    st.active = false;
+                    savedFlt.colors.delete(c);
+                }
+                st.paint();
+            }
+
             for (const [sId, st] of sideBtns) {
                 st.enabled = availSides.has(sId);
+
                 if (!st.enabled && st.active) {
                     st.active = false;
                     savedFlt.sides.delete(sId);
