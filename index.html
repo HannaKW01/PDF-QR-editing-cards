@@ -2170,7 +2170,23 @@
             const pBox = mk('div', { position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' });
             const tBar = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6' });
 
+            const titleGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '8px' });
             const titleLbl = mk('span', { color: ACCENT, fontWeight: '700', fontSize: '12px', userSelect: 'none' }, { textContent: 'Предпросмотр' });
+            const defaultMode = window.innerWidth <= 900 ? 'canvas' : 'iframe';
+            const btnModeSwitch = mk('button', {
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                height: '22px', padding: '0 8px', background: '#1e1e26', color: '#ccc',
+                border: '1px solid #444', borderRadius: '4px', cursor: 'pointer',
+                fontFamily: 'monospace', fontSize: '11px', fontWeight: '700'
+            }, {
+                type: 'button',
+                textContent: defaultMode === 'iframe' ? 'PDF' : 'Canvas',
+                title: 'Переключить режим предпросмотра (PDF / Canvas). Сбрасывает галочки в карточках.'
+            });
+            btnModeSwitch.onmouseenter = () => { btnModeSwitch.style.borderColor = ACCENT; btnModeSwitch.style.color = ACCENT; };
+            btnModeSwitch.onmouseleave = () => { btnModeSwitch.style.borderColor = '#444'; btnModeSwitch.style.color = '#ccc'; };
+            titleGroup.append(titleLbl, btnModeSwitch);
+
             const btnsGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '6px' });
 
             const mkToolBtn = (title, svgNodes, onClick) => {
@@ -2184,7 +2200,13 @@
                 return b;
             };
 
-            const state = { url: null, lastBlob: null, shop: activeShop };
+            const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, onModeSwitch: null };
+            btnModeSwitch.onclick = (e) => {
+                e.stopPropagation();
+                state.mode = state.mode === 'iframe' ? 'canvas' : 'iframe';
+                btnModeSwitch.textContent = state.mode === 'iframe' ? 'PDF' : 'Canvas';
+                if (state.onModeSwitch) state.onModeSwitch(state.mode);
+            };
 
             const btnOpen = mkToolBtn('Открыть в новой вкладке', Array.of(svgEl('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }), svgEl('polyline', { points: '15 3 21 3 21 9' }), svgEl('line', { x1: '10', y1: '14', x2: '21', y2: '3' })), () => {
                 if (!state.url) return;
@@ -2205,7 +2227,7 @@
             });
 
             btnsGroup.append(btnOpen, btnSave);
-            tBar.append(titleLbl, btnsGroup);
+            tBar.append(titleGroup, btnsGroup);
 
             const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' });
             const pBody = mk('div', { flex: '1', minHeight: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121216', position: 'relative', overflow: 'hidden' }, { className: 'qr-prev-body' });
@@ -2512,6 +2534,47 @@
             }
         };
 
+        prevState.onModeSwitch = () => {
+            if (!uiState) return;
+            uiState.savedCards.forEach((c) => { c.inPdf = false; });
+            if (uiState.currentPdfUrl) {
+                URL.revokeObjectURL(uiState.currentPdfUrl);
+                uiState.currentPdfUrl = null;
+            }
+            mountEmptyPreview();
+            refreshSavedCardsUi(false);
+        };
+
+        const renderIframePreview = (nextUrl, pagesCount, container, loaderEl) => {
+            container.textContent = '';
+            const shell = mk('div', {
+                width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
+                background: '#18181f', overflow: 'hidden'
+            }, { className: 'qr-prev-shell' });
+
+            const stickyBar = mk('div', {
+                fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace',
+                textAlign: 'center', padding: '5px 8px', background: '#18181f',
+                borderBottom: '1px solid #2b2b34', flexShrink: '0', userSelect: 'none'
+            }, {
+                className: 'qr-prev-sticky-lbl',
+                textContent: `Лист 1 из ${pagesCount}`
+            });
+
+            const frame = mk('iframe', {
+                width: '100%', flex: '1', minHeight: '0', border: 'none',
+                background: '#1e1e24', display: 'block'
+            }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
+
+            frame.onload = () => {
+                if (loaderEl) loaderEl.style.display = 'none';
+            };
+
+            shell.append(stickyBar, frame);
+            container.appendChild(shell);
+            if (loaderEl) loaderEl.style.display = 'none';
+        };
+
         const updatePreview = async () => {
             if (prevTimer) clearTimeout(prevTimer);
             const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf);
@@ -2524,7 +2587,6 @@
                 return;
             }
             if (prevLoader) prevLoader.style.display = 'flex';
-
             prevTimer = setTimeout(async () => {
                 for (const c of activeForPdf) {
                     if (c.sourceFile) {
@@ -2562,7 +2624,18 @@
                 prevState.lastBlob = blob;
                 setToolsEnabled(true);
 
-                await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
+                if (prevState.mode === 'iframe') {
+                    let totalPages = 1;
+                    try {
+                        const buf = await blob.arrayBuffer();
+                        const txt = new TextDecoder('latin1').decode(new Uint8Array(buf));
+                        const mCount = txt.match(/\/Type\s*\/Pages\b[^>]*\/Count\s+(\d+)/);
+                        if (mCount) totalPages = parseInt(mCount[1], 10) || 1;
+                    } catch (e) {}
+                    renderIframePreview(nextUrl, totalPages, prevBody, prevLoader);
+                } else {
+                    await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
+                }
             }, 15);
         };
 
