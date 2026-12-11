@@ -2278,7 +2278,7 @@
             const isMobile = window.innerWidth <= 900;
             const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 1.75);
             const rawW = (container.clientWidth || (isMobile ? 320 : 520)) - 24;
-            const targetW = isMobile ? Math.max(240, rawW) : Math.min(540, Math.max(280, rawW));
+            const targetW = Math.max(240, rawW);
             const estH = Math.round(targetW * (842 / 595));
 
             let wrap = container.firstElementChild;
