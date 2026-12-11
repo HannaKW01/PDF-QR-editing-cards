@@ -553,204 +553,6 @@
     };
     const pageCache = new Map();
     let pageSeq = 1;
-    function cropStreamToBox(streamBytes, box) {
-        const str = new TextDecoder('latin1').decode(streamBytes);
-        const pad = 4;
-        const bx1 = box.x1 - pad, by1 = box.y1 - pad, bx2 = box.x2 + pad, by2 = box.y2 + pad;
-        const inBox = (x, y) => x >= bx1 && x <= bx2 && y >= by1 && y <= by2;
-
-        const out = Array.of();
-        let i = 0, n = str.length;
-        let gStk = Array.of();
-        let ctm = Array.of(1, 0, 0, 1, 0, 0);
-
-        const skipWs = () => {
-            while (i < n && str.charCodeAt(i) <= 32) {
-                i++;
-            }
-        };
-
-        const readToken = () => {
-            skipWs();
-            if (i >= n) return null;
-            const start = i;
-            const ch = str.at(i);
-            if (ch === '%') {
-                while (i < n && str.at(i) !== '\n' && str.at(i) !== '\r') i++;
-                return readToken();
-            }
-            if (ch === '(') {
-                let d = 1; i++;
-                while (i < n && d > 0) {
-                    const c = str.at(i);
-                    if (c === '\\') i += 2;
-                    else if (c === '(') { d++; i++; }
-                    else if (c === ')') { d--; i++; }
-                    else i++;
-                }
-                return { t: 'lit', raw: str.slice(start, i) };
-            }
-            if (ch === '<') {
-                if (str.at(i + 1) === '<') { i += 2; return { t: 'op', raw: '<<' }; }
-                i++;
-                while (i < n && str.at(i) !== '>') i++;
-                if (i < n) i++;
-                return { t: 'lit', raw: str.slice(start, i) };
-            }
-            if (ch === '>' && str.at(i + 1) === '>') { i += 2; return { t: 'op', raw: '>>' }; }
-            if (ch === '[' || ch === ']') { i++; return { t: 'arr', raw: ch }; }
-            if (ch === '/') {
-                i++;
-                while (i < n && str.charCodeAt(i) > 32 && !'()<>[]{}/%'.includes(str.at(i))) i++;
-                return { t: 'name', raw: str.slice(start, i) };
-            }
-            while (i < n && str.charCodeAt(i) > 32 && !'()<>[]{}/%'.includes(str.at(i))) i++;
-            const raw = str.slice(start, i);
-            const num = Number(raw);
-            return Number.isNaN(num) ? { t: 'op', raw } : { t: 'num', v: num, raw };
-        };
-
-        const args = Array.of();
-        let pathOps = Array.of();
-        let pathHasPoint = false;
-        let pathHit = false;
-        let inText = false;
-        let textOps = Array.of();
-        let textHit = false;
-        let tm = Array.of(1, 0, 0, 1, 0, 0);
-
-        const checkPt = (x, y) => {
-            const p = pt(ctm, x, y);
-            if (inBox(p.x, p.y)) pathHit = true;
-            pathHasPoint = true;
-        };
-
-        const flushArgs = () => {
-            if (!args.length) return '';
-            const s = args.map((a) => a.raw).join(' ');
-            args.length = 0;
-            return s;
-        };
-
-        let tk;
-        while ((tk = readToken()) !== null) {
-            if (tk.t === 'arr') {
-                if (tk.raw === '[') {
-                    const arrItems = Array.of('[');
-                    let sub;
-                    while ((sub = readToken()) !== null && sub.raw !== ']') {
-                        arrItems.push(sub.raw);
-                    }
-                    arrItems.push(']');
-                    args.push({ t: 'lit', raw: arrItems.join(' ') });
-                }
-                continue;
-            }
-            if (tk.t !== 'op') {
-                args.push(tk);
-                continue;
-            }
-
-            const op = tk.raw;
-            if (op === 'q') {
-                gStk.push(ctm.slice());
-                out.push('q');
-                args.length = 0;
-            } else if (op === 'Q') {
-                if (gStk.length) ctm = gStk.pop();
-                out.push('Q');
-                args.length = 0;
-            } else if (op === 'cm') {
-                const nums = args.slice(-6).map((a) => a.v);
-                if (nums.length === 6) ctm = mul(nums, ctm);
-                out.push(`${flushArgs()} cm`);
-            } else if (op === 'BT') {
-                inText = true;
-                textOps = Array.of('BT');
-                textHit = false;
-                tm = Array.of(1, 0, 0, 1, 0, 0);
-                args.length = 0;
-            } else if (op === 'ET') {
-                textOps.push('ET');
-                if (textHit) out.push(textOps.join('\n'));
-                inText = false;
-                textOps = Array.of();
-                args.length = 0;
-            } else if (inText) {
-                if (op === 'Tm' && args.length >= 6) {
-                    const nums = args.slice(-6).map((a) => a.v);
-                    tm = nums;
-                    const p = pt(mul(tm, ctm), 0, 0);
-                    if (inBox(p.x, p.y)) textHit = true;
-                } else if ((op === 'Td' || op === 'TD') && args.length >= 2) {
-                    const nums = args.slice(-2).map((a) => a.v);
-                    tm = mul(Array.of(1, 0, 0, 1, nums[0], nums[1]), tm);
-                    const p = pt(mul(tm, ctm), 0, 0);
-                    if (inBox(p.x, p.y)) textHit = true;
-                } else if (op === 'Tj' || op === 'TJ' || op === "'" || op === '"') {
-                    const p = pt(mul(tm, ctm), 0, 0);
-                    if (inBox(p.x, p.y)) textHit = true;
-                }
-                const aStr = flushArgs();
-                textOps.push(aStr ? `${aStr} ${op}` : op);
-            } else if (op === 'm' || op === 'l') {
-                if (args.length >= 2) checkPt(args.at(-2).v, args.at(-1).v);
-                pathOps.push(`${flushArgs()} ${op}`);
-            } else if (op === 're') {
-                if (args.length >= 4) {
-                    const rx = args.at(-4).v, ry = args.at(-3).v, rw = args.at(-2).v, rh = args.at(-1).v;
-                    checkPt(rx, ry);
-                    checkPt(rx + rw, ry);
-                    checkPt(rx + rw, ry + rh);
-                    checkPt(rx, ry + rh);
-                }
-                pathOps.push(`${flushArgs()} re`);
-            } else if (op === 'c') {
-                if (args.length >= 6) {
-                    checkPt(args.at(-6).v, args.at(-5).v);
-                    checkPt(args.at(-4).v, args.at(-3).v);
-                    checkPt(args.at(-2).v, args.at(-1).v);
-                }
-                pathOps.push(`${flushArgs()} c`);
-            } else if (op === 'v' || op === 'y') {
-                if (args.length >= 4) {
-                    checkPt(args.at(-4).v, args.at(-3).v);
-                    checkPt(args.at(-2).v, args.at(-1).v);
-                }
-                pathOps.push(`${flushArgs()} ${op}`);
-            } else if (op === 'h') {
-                pathOps.push('h');
-                args.length = 0;
-            } else if (op === 'S' || op === 's' || op === 'f' || op === 'F' || op === 'f*' || op === 'B' || op === 'B*' || op === 'b' || op === 'b*' || op === 'n' || op === 'W' || op === 'W*') {
-                pathOps.push(op);
-                if (pathHit || !pathHasPoint || op === 'W' || op === 'W*') {
-                    out.push(pathOps.join('\n'));
-                }
-                pathOps = Array.of();
-                pathHasPoint = false;
-                pathHit = false;
-                args.length = 0;
-            } else if (op === 'Do') {
-                const p0 = pt(ctm, 0, 0), p1 = pt(ctm, 1, 1);
-                const ix1 = Math.min(p0.x, p1.x), iy1 = Math.min(p0.y, p1.y);
-                const ix2 = Math.max(p0.x, p1.x), iy2 = Math.max(p0.y, p1.y);
-                const aStr = flushArgs();
-                const overlaps = !(ix2 < bx1 || ix1 > bx2 || iy2 < by1 || iy1 > by2);
-                const isFullPageXObj = (ix2 - ix1) > 350 || (iy2 - iy1) > 350;
-                if (overlaps || isFullPageXObj) {
-                    out.push(`${aStr} Do`);
-                }
-            } else {
-                const aStr = flushArgs();
-                out.push(aStr ? `${aStr} ${op}` : op);
-            }
-        }
-
-        const resStr = out.join('\n');
-        const resBytes = new Uint8Array(resStr.length);
-        for (let k = 0; k < resStr.length; k++) resBytes[k] = resStr.charCodeAt(k) & 0xff;
-        return resBytes;
-    }
 
     function buildSelectedPdf(cards, outName) {
         const valid = Array.of();
@@ -811,10 +613,11 @@
         const pagesId = addObj(new Uint8Array(0));
 
         const srcToFormId = new Map();
-        const pageResCache = new Map();
+        const getOrCreateForm = (pageId) => {
+            if (srcToFormId.has(pageId)) return srcToFormId.get(pageId);
+            const cached = pageCache.get(pageId);
+            if (!cached) return null;
 
-        const getPageResBody = (pageId, cached) => {
-            if (pageResCache.has(pageId)) return pageResCache.get(pageId);
             const importedMap = new Map();
             const cloneSrcObj = (oldId) => {
                 if (importedMap.has(oldId)) return importedMap.get(oldId);
@@ -836,30 +639,17 @@
                 }
                 return slotId;
             };
+
             const resBody = (cached.resBody || '<< >>').replace(/(\d+)\s+\d+\s+R/g, (m, rId) => `${cloneSrcObj(parseInt(rId, 10))} 0 R`);
-            pageResCache.set(pageId, resBody);
-            return resBody;
-        };
-
-        const getOrCreateForm = (ref) => {
-            const b = ref.box;
-            const formKey = `${ref.pageId}_${b.x1.toFixed(1)}_${b.y1.toFixed(1)}_${b.x2.toFixed(1)}_${b.y2.toFixed(1)}`;
-            if (srcToFormId.has(formKey)) return srcToFormId.get(formKey);
-
-            const cached = pageCache.get(ref.pageId);
-            if (!cached) return null;
-
-            const resBody = getPageResBody(ref.pageId, cached);
-            const croppedBytes = cropStreamToBox(cached.streamBytes, b);
             const wrappedStream = concatU8(Array.of(
                 latin1ToBytes('q\n'),
-                croppedBytes,
+                cached.streamBytes,
                 latin1ToBytes('\nQ')
             ));
             const hdr = latin1ToBytes(`<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 ${cached.pageW} ${cached.pageH}] /Resources ${resBody} /Length ${wrappedStream.length} >>\nstream\n`);
             const ftr = latin1ToBytes('\nendstream');
             const fId = addObj(concatU8(Array.of(hdr, wrappedStream, ftr)));
-            srcToFormId.set(formKey, fId);
+            srcToFormId.set(pageId, fId);
             return fId;
         };
 
@@ -870,7 +660,7 @@
             const localForms = new Map();
 
             for (const it of pItems) {
-                const fId = getOrCreateForm(it.ref);
+                const fId = getOrCreateForm(it.ref.pageId);
                 if (!fId) continue;
                 let fName = localForms.get(fId);
                 if (!fName) {
@@ -2560,7 +2350,7 @@
 
             const pdfDoc = await window.pdfjsLib.getDocument({
                 data: buf,
-                disableFontFace: false,
+                disableFontFace: true,
                 useSystemFonts: true
             }).promise;
             if (seq !== mobileRenderSeq) return;
@@ -2584,7 +2374,7 @@
                 rMax = Math.max(rMax, oH);
             }
 
-            const renderScale = 2.2;
+            const renderScale = 1.25;
             const maxPage = Math.min(pageIdx, pdfDoc.numPages);
             for (let pNum = 1; pNum <= maxPage; pNum++) {
                 if (seq !== mobileRenderSeq) return;
