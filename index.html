@@ -34,13 +34,16 @@
     let shopMenuOpen = false;
 
     const parsedCache = new Map();
+    const defaultSpoilers = () => ({ filters: true, main: false, cards: false, preview: true });
+
     let shopUiState = {
         shop: '',
         flt: { initialized: false },
         slots: new Map(),
         savedCards: Array.of(),
         currentPdfUrl: null,
-        previewDom: null
+        previewDom: null,
+        spoilers: defaultSpoilers()
     };
 
     const openDb = () => new Promise((res, rej) => {
@@ -1158,10 +1161,46 @@
     };
 
     const svgEl = (tag, attrs) => {
-        const ns = 'http:' + '//www.w3.org' + '/2000/svg';
+        const ns = ['http:', '', 'www.w3.org', '2000', 'svg'].join('/');
         const el = document.createElementNS(ns, tag);
         for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
         return el;
+    };
+
+    const makeSpoilerBtn = (isCollapsedInit, onToggle) => {
+        let collapsed = Boolean(isCollapsedInit);
+        const b = mk('button', {
+            display: 'none', alignItems: 'center', justifyContent: 'center',
+            width: '24px', height: '24px', padding: '0',
+            background: '#1e1e26', color: ACCENT, border: '1px solid #444',
+            borderRadius: '4px', cursor: 'pointer', flexShrink: '0', verticalAlign: 'middle'
+        }, {
+            type: 'button',
+            className: 'qr-mob-spoiler-btn',
+            title: collapsed ? 'Развернуть блок' : 'Свернуть блок'
+        });
+
+        const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        const poly = svgEl('polyline', { points: collapsed ? '9 6 15 12 9 18' : '6 9 12 15 18 9' });
+        s.appendChild(poly);
+        b.appendChild(s);
+
+        const sync = () => {
+            poly.setAttribute('points', collapsed ? '9 6 15 12 9 18' : '6 9 12 15 18 9');
+            b.title = collapsed ? 'Развернуть блок' : 'Свернуть блок';
+        };
+
+        b.onclick = (e) => {
+            e.stopPropagation();
+            collapsed = !collapsed;
+            sync();
+            if (onToggle) onToggle(collapsed);
+        };
+
+        return {
+            el: b,
+            setCollapsed: (v) => { collapsed = Boolean(v); sync(); }
+        };
     };
 
     const makeQrBtn = (title, onClick) => {
@@ -1441,7 +1480,7 @@
         return { parsedRows };
     };
 
-    function createFilterTable(pd, meta, getRowOrientState, onApply, savedFlt) {
+    function createFilterTable(pd, meta, getRowOrientState, onApply, savedFlt, spoilerState) {
         const makePlusSvg = () => {
             const s = svgEl('svg', { width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.6', 'stroke-linecap': 'round' });
             s.append(svgEl('line', { x1: '12', y1: '5', x2: '12', y2: '19' }), svgEl('line', { x1: '5', y1: '12', x2: '19', y2: '12' }));
@@ -1536,7 +1575,13 @@
             padding: '4px 12px', height: '24px', fontSize: '11px', fontWeight: '700', cursor: 'pointer'
         }, { type: 'button', textContent: 'Применить' });
 
-        hBtns.append(clrBtn, appBtn);
+        const spBtn = makeSpoilerBtn(spoilerState ? spoilerState.filters : true, (collapsed) => {
+            if (spoilerState) spoilerState.filters = collapsed;
+            const box = tbl.closest('.qr-flt-box');
+            if (box) box.classList.toggle('is-collapsed', collapsed);
+        });
+
+        hBtns.append(clrBtn, appBtn, spBtn.el);
         hWrap.append(hLeftGroup, hBtns);
         thMerged.appendChild(hWrap);
         hRow.appendChild(thMerged);
@@ -2017,8 +2062,21 @@
         refreshAvailability();
         return { el: tbl, refreshAvailability };
     }
-    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery) {
+    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery, spoilerState) {
         const selW = mk('div', { position: 'absolute', left: '323px', top: '224px', bottom: '0', width: '286px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
+        if (spoilerState && spoilerState.cards) selW.classList.add('is-collapsed');
+
+        const mobTitleBar = mk('div', {
+            display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+            padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0'
+        }, { className: 'qr-mob-block-hdr' });
+        const mobTitleLbl = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700', fontFamily: 'sans-serif' }, { textContent: 'Карточки' });
+        const spBtn = makeSpoilerBtn(spoilerState ? spoilerState.cards : false, (collapsed) => {
+            if (spoilerState) spoilerState.cards = collapsed;
+            selW.classList.toggle('is-collapsed', collapsed);
+        });
+        mobTitleBar.append(mobTitleLbl, spBtn.el);
+
         const hdrBar = mk('div', { width: '284px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
         const hTbl = mk('table', { width: '273px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const hRow = mk('tr');
@@ -2046,7 +2104,7 @@
         const tbody = mk('tbody');
         tbl.appendChild(tbody);
         yScroll.appendChild(tbl);
-        selW.append(hdrBar, yScroll);
+        selW.append(mobTitleBar, hdrBar, yScroll);
 
         const render = (items) => {
             tbody.textContent = '';
@@ -2141,6 +2199,8 @@
     }
     function buildMainView(pd, uiState, activeShop, getSearchQuery) {
         const rows = pd.rows, meta = analyzeMeta(pd);
+        const spoilers = uiState.spoilers || (uiState.spoilers = defaultSpoilers());
+
         if (uiState && uiState.flt) {
             uiState.flt._onSearchInput = (rawVal) => {
                 uiState.searchQuery = String(rawVal || '').trim().toLowerCase();
@@ -2170,7 +2230,6 @@
                     orient,
                     vPct: prev ? prev.vPct : 100,
                     hPct: prev ? prev.hPct : 100,
-                    sourceFiles: prev ? prev.sourceFiles : Array.of(),
                     cb: null, orBtn: null, pctInp: null, plusBtn: null
                 };
                 if (uiState) uiState.slots.set(k, sObj);
@@ -2231,7 +2290,7 @@
 
         let prevTimer = null;
         if (!uiState.previewDom) {
-            const pBox = mk('div', { position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' });
+            const pBox = mk('div', { position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-prev-box' });
             const tBar = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6' });
 
             const titleGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '8px' });
@@ -2264,7 +2323,7 @@
                 return b;
             };
 
-            const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, onModeSwitch: null };
+            const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, onModeSwitch: null, onSpoilerToggle: null, dirty: false };
             btnModeSwitch.onclick = (e) => {
                 e.stopPropagation();
                 state.mode = state.mode === 'iframe' ? 'canvas' : 'iframe';
@@ -2347,10 +2406,17 @@
                 setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
             });
 
-            btnsGroup.append(btnOpen, btnPrint, btnSave);
+            const prevSpBtn = makeSpoilerBtn(spoilers.preview, (collapsed) => {
+                spoilers.preview = collapsed;
+                pBox.classList.toggle('is-collapsed', collapsed);
+                if (!collapsed && state.onSpoilerToggle) state.onSpoilerToggle();
+            });
+            if (spoilers.preview) pBox.classList.add('is-collapsed');
+
+            btnsGroup.append(btnOpen, btnPrint, btnSave, prevSpBtn.el);
             tBar.append(titleGroup, btnsGroup);
 
-            const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' });
+            const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }, { className: 'qr-prev-wrap' });
             const pBody = mk('div', { flex: '1', minHeight: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121216', position: 'relative', overflow: 'hidden' }, { className: 'qr-prev-body' });
             const eMsg = mk('div', { color: '#666', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Выберите карточки для предпросмотра PDF' });
             pBody.appendChild(eMsg);
@@ -2378,10 +2444,12 @@
                 });
             };
 
-            uiState.previewDom = { box: pBox, body: pBody, loader: pLoader, emptyMsg: eMsg, state, setToolsEnabled };
+            uiState.previewDom = { box: pBox, body: pBody, loader: pLoader, emptyMsg: eMsg, state, setToolsEnabled, prevSpBtn };
         }
-        const { box: prevBox, body: prevBody, loader: prevLoader, emptyMsg, state: prevState, setToolsEnabled } = uiState.previewDom;
+        const { box: prevBox, body: prevBody, loader: prevLoader, emptyMsg, state: prevState, setToolsEnabled, prevSpBtn } = uiState.previewDom;
         prevState.shop = activeShop;
+        if (prevSpBtn) prevSpBtn.setCollapsed(spoilers.preview);
+        prevBox.classList.toggle('is-collapsed', Boolean(spoilers.preview));
         const mountEmptyPreview = () => {
             prevLoader.style.display = 'none';
             prevBody.textContent = '';
@@ -2662,6 +2730,7 @@
                 URL.revokeObjectURL(uiState.currentPdfUrl);
                 uiState.currentPdfUrl = null;
             }
+            prevState.dirty = false;
             mountEmptyPreview();
             refreshSavedCardsUi(false);
         };
@@ -2710,9 +2779,15 @@
                     URL.revokeObjectURL(uiState.currentPdfUrl);
                     uiState.currentPdfUrl = null;
                 }
+                prevState.dirty = false;
                 mountEmptyPreview();
                 return;
             }
+            if (window.innerWidth <= 900 && spoilers.preview) {
+                prevState.dirty = true;
+                return;
+            }
+            prevState.dirty = false;
             if (prevLoader) prevLoader.style.display = 'flex';
             prevTimer = setTimeout(async () => {
                 for (const c of activeForPdf) {
@@ -2765,6 +2840,9 @@
                     await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
                 }
             }, 15);
+        };
+        prevState.onSpoilerToggle = () => {
+            if (prevState.dirty) updatePreview();
         };
 
         const refreshSavedCardsUi = (shouldUpdatePdf = false) => {
@@ -2869,7 +2947,8 @@
         };
 
         const fltBox = mk('div', { position: 'absolute', left: '0', top: '0', width: '609px', height: '212px', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-flt-box' });
-        fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null);
+        if (spoilers.filters) fltBox.classList.add('is-collapsed');
+        fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null, spoilers);
         fltBox.appendChild(fltCtrl.el);
 
         selBox = createSelectedBox(
@@ -2916,10 +2995,25 @@
                 saveShopCards(activeShop, uiState.savedCards);
                 refreshSavedCardsUi(Boolean(target.inPdf));
             },
-            getSearchQuery
+            getSearchQuery,
+            spoilers
         );
+
         const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '311px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
-        const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' });
+        if (spoilers.main) outerBox.classList.add('is-collapsed');
+
+        const mobMainBar = mk('div', {
+            display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+            padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0'
+        }, { className: 'qr-mob-block-hdr' });
+        const mobMainLbl = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700', fontFamily: 'sans-serif' }, { textContent: 'Ячейки' });
+        const mainSpBtn = makeSpoilerBtn(spoilers.main, (collapsed) => {
+            spoilers.main = collapsed;
+            outerBox.classList.toggle('is-collapsed', collapsed);
+        });
+        mobMainBar.append(mobMainLbl, mainSpBtn.el);
+
+        const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' }, { className: 'qr-main-xscroll' });
 
         const hdrBar = mk('div', { width: '309px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
         const hTbl = mk('table', { width: '298px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
@@ -3086,7 +3180,7 @@
         renderMainRows();
 
         tbl.appendChild(tbody); yScroll.appendChild(tbl);
-        xScroll.append(hdrBar, yScroll); outerBox.appendChild(xScroll);
+        xScroll.append(hdrBar, yScroll); outerBox.append(mobMainBar, xScroll);
 
         cont.append(fltBox, outerBox, selBox.el);
 
@@ -3094,11 +3188,7 @@
         refreshSavedCardsUi(false);
         return {
             leftEl: cont,
-            prevBox,
-            prevBody,
-            applySearchFilter: () => {
-                refreshSavedCardsUi(true);
-            }
+            prevBox
         };
     }
     const fileVectorsCache = new Map();
@@ -3337,6 +3427,43 @@
                     max-width: calc(100vw - 36px) !important;
                     min-width: 220px !important;
                 }
+                .qr-mob-spoiler-btn {
+                    display: inline-flex !important;
+                }
+                .qr-mob-block-hdr {
+                    display: flex !important;
+                }
+                .qr-flt-box.is-collapsed .qr-flt-table tbody {
+                    display: none !important;
+                }
+                .qr-flt-box.is-collapsed .qr-flt-table thead tr {
+                    border-bottom: none !important;
+                }
+                .qr-outer-box.is-collapsed {
+                    height: auto !important;
+                }
+                .qr-outer-box.is-collapsed .qr-main-xscroll {
+                    display: none !important;
+                }
+                .qr-outer-box.is-collapsed .qr-mob-block-hdr {
+                    border-bottom: none !important;
+                }
+                .qr-sel-box.is-collapsed {
+                    height: auto !important;
+                }
+                .qr-sel-box.is-collapsed .qr-hdr-bar,
+                .qr-sel-box.is-collapsed .qr-y-scroll {
+                    display: none !important;
+                }
+                .qr-sel-box.is-collapsed .qr-mob-block-hdr {
+                    border-bottom: none !important;
+                }
+                .qr-prev-box.is-collapsed .qr-prev-wrap {
+                    display: none !important;
+                }
+                .qr-prev-box.is-collapsed > div:first-child {
+                    border-bottom: none !important;
+                }
             }
         `;
         document.head.appendChild(uiStyle);
@@ -3510,13 +3637,15 @@
                     slots: new Map(),
                     savedCards: savedRaw.map((c) => ({ ...c, inPdf: false })),
                     currentPdfUrl: null,
-                    previewDom: shopUiState.previewDom
+                    previewDom: shopUiState.previewDom,
+                    spoilers: defaultSpoilers()
                 };
                 if (shopUiState.previewDom) {
                     shopUiState.previewDom.body.textContent = '';
                     shopUiState.previewDom.body.appendChild(shopUiState.previewDom.emptyMsg);
                     shopUiState.previewDom.state.url = null;
                     shopUiState.previewDom.state.lastBlob = null;
+                    shopUiState.previewDom.state.dirty = false;
                     shopUiState.previewDom.setToolsEnabled(false);
                 }
 
