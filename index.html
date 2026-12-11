@@ -2350,7 +2350,6 @@
         };
 
         const updatePreview = async () => {
-            if (window.innerWidth <= 900 && prevLoader) prevLoader.style.display = 'flex';
             if (prevTimer) clearTimeout(prevTimer);
             const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf);
             if (!activeForPdf.length) {
@@ -2361,6 +2360,7 @@
                 mountEmptyPreview();
                 return;
             }
+            if (prevLoader) prevLoader.style.display = 'flex';
             prevTimer = setTimeout(async () => {
                 for (const c of activeForPdf) {
                     if (c.sourceFile) {
