@@ -2117,6 +2117,7 @@
             const q = getSearchQuery ? getSearchQuery() : '';
             const visibleItems = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
             if (!visibleItems.length) {
+                tbody.textContent = '';
                 allChk.checked = false;
                 allChk.indeterminate = false;
                 allChk.disabled = true;
