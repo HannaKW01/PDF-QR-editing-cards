@@ -127,7 +127,8 @@
         try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(name)); } catch (e) {}
     };
 
-    const saveShopCards = async (shopId, cardsList) => {
+    let saveCardsTimer = null;
+    const saveShopCards = (shopId, cardsList) => {
         if (!shopId) return;
         const clean = cardsList.map((c) => ({
             id: c.id,
@@ -142,9 +143,10 @@
             } : (c.savedCardRef || null)
         }));
         memCardsStore.set(shopId, clean);
-        try {
-            await dbOp(CARDS_STORE, 'readwrite', (st) => st.put({ shop: shopId, cards: clean }));
-        } catch (e) {}
+        if (saveCardsTimer) clearTimeout(saveCardsTimer);
+        saveCardsTimer = setTimeout(() => {
+            dbOp(CARDS_STORE, 'readwrite', (st) => st.put({ shop: shopId, cards: clean })).catch(() => {});
+        }, 350);
     };
 
     const getSavedShopCards = async (shopId) => {
@@ -1540,11 +1542,15 @@
 
         searchInp.onfocus = () => { searchWrap.style.borderColor = ACCENT; };
         searchInp.onblur = () => { searchWrap.style.borderColor = '#444'; };
+        let searchTimer = null;
         searchInp.oninput = () => {
             const val = searchInp.value;
             if (savedFlt) savedFlt._rawSearch = val;
             searchClearBtn.style.display = val.trim() ? 'inline-flex' : 'none';
-            if (savedFlt && savedFlt._onSearchInput) savedFlt._onSearchInput(val);
+            if (searchTimer) clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => {
+                if (savedFlt && savedFlt._onSearchInput) savedFlt._onSearchInput(val);
+            }, 140);
         };
         searchClearBtn.onclick = () => {
             searchInp.value = '';
@@ -2107,7 +2113,7 @@
         selW.append(mobTitleBar, hdrBar, yScroll);
 
         const render = (items) => {
-            tbody.textContent = '';
+            const frag = document.createDocumentFragment();
             const q = getSearchQuery ? getSearchQuery() : '';
             const visibleItems = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
             if (!visibleItems.length) {
@@ -2191,8 +2197,9 @@
                 }));
 
                 tr.append(tdC, tdName, tdQty, tdDel);
-                tbody.appendChild(tr);
+                frag.appendChild(tr);
             });
+            tbody.replaceChildren(frag);
         };
 
         return { el: selW, render };
@@ -2506,7 +2513,7 @@
                 rMax = Math.max(rMax, oH);
             }
 
-            const renderScale = 2.2;
+            const renderScale = window.innerWidth <= 900 ? 1.65 : 2.2;
             const maxPage = Math.min(pageIdx, pdfDoc.numPages);
             for (let pNum = 1; pNum <= maxPage; pNum++) {
                 if (seq !== mobileRenderSeq) return;
@@ -2570,7 +2577,7 @@
             }
 
             const isMobile = window.innerWidth <= 900;
-            const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 1.75);
+            const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75);
             const rawW = (container.clientWidth || (isMobile ? 320 : 520)) - 24;
             const targetW = Math.max(240, rawW);
             const estH = Math.round(targetW * (pH / pW));
@@ -2638,7 +2645,14 @@
                 stickyBar.textContent = `Лист ${activeIdx + 1} из ${pages.length}`;
             };
 
-            wrap.onscroll = updateActivePageLabel;
+            let scrollRaf = 0;
+            wrap.onscroll = () => {
+                if (scrollRaf) return;
+                scrollRaf = requestAnimationFrame(() => {
+                    scrollRaf = 0;
+                    updateActivePageLabel();
+                });
+            };
             updateActivePageLabel();
 
             const renderedPages = new Set();
@@ -2898,7 +2912,7 @@
 
         let fltCtrl = null;
 
-        const updUi = () => {
+        const updUi = (recalcFilters = false) => {
             rows.forEach((p, i) => {
                 const rowSt = st.at(i);
                 if (p.start) syncSlotControls(rowSt.s, p.start);
@@ -2906,7 +2920,7 @@
             });
             syncH();
             syncHOr();
-            if (fltCtrl) fltCtrl.refreshAvailability();
+            if (recalcFilters && fltCtrl) fltCtrl.refreshAvailability();
         };
 
         const onApply = (flt) => {
@@ -2935,7 +2949,7 @@
                 applySlot(p.start, rSt.s, 'start');
                 applySlot(p.finish, rSt.f, 'finish');
             });
-            updUi();
+            updUi(true);
         };
 
         const getRowOrientState = (idx) => {
@@ -3040,7 +3054,7 @@
                             if (slot) sSt.orient = targetOrient;
                         }
                     });
-                    updUi();
+                    updUi(true);
                 });
                 th.appendChild(hdrOrBtn.el);
             } else if (c.chk) {
@@ -3121,7 +3135,7 @@
 
                 const orBtn = makeOrientSwitch('Переключить ориентацию (обе / горизонтальная / вертикальная)', slotSt.orient, true, () => {
                     slotSt.orient = nextOrientMode(slotSt.orient);
-                    updUi();
+                    updUi(true);
                 });
                 slotSt.orBtn = orBtn;
                 tdOr.appendChild(orBtn.el);
@@ -3150,7 +3164,7 @@
         };
 
         const renderMainRows = () => {
-            tbody.textContent = '';
+            const frag = document.createDocumentFragment();
             allCbs.length = 0;
             let visRowIdx = 0;
             rows.forEach((p, i) => {
@@ -3172,10 +3186,11 @@
                         tr.append(tdCell);
                     }
                     fillSlotCells(tr, p, item.obj, item.st, item.title, item.tag, sIdx === span - 1);
-                    tbody.appendChild(tr);
+                    frag.appendChild(tr);
                 });
             });
-            updUi();
+            tbody.replaceChildren(frag);
+            updUi(false);
         };
         renderMainRows();
 
@@ -3184,7 +3199,7 @@
 
         cont.append(fltBox, outerBox, selBox.el);
 
-        updUi();
+        updUi(true);
         refreshSavedCardsUi(false);
         return {
             leftEl: cont,
@@ -3264,6 +3279,8 @@
         uiStyle.textContent = `
             * { scrollbar-width: thin; scrollbar-color: #4a4a58 #16161c; }
             table, input, textarea, button, span { font-variant-numeric: tabular-nums; }
+            .qr-y-scroll { -webkit-overflow-scrolling: touch; contain: strict; }
+            .qr-tbl-full tbody tr { content-visibility: auto; contain-intrinsic-size: 29px; }
             *::-webkit-scrollbar { width: 8px; height: 8px; }
             *::-webkit-scrollbar-track { background: #16161c; }
             *::-webkit-scrollbar-thumb { background: #4a4a58; border-radius: 4px; border: 2px solid #16161c; }
