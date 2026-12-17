@@ -2556,47 +2556,6 @@
             if (!activeForPdf.length) return null;
             return await buildPdfBlobForActive(activeForPdf);
         };
-        const buildPdfBlobForActive = async (activeForPdf) => {
-            for (const c of activeForPdf) {
-                if (c.sourceFile) {
-                    const freshList = await ensurePageCacheForFile(c.sourceFile);
-                    const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
-                    const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
-                    let match = null;
-                    if (c.savedCardRef && c.savedCardRef.box) {
-                        const b = c.savedCardRef.box;
-                        match = freshList.find((r) =>
-                            r.cardRef &&
-                            r.orient === c.orient &&
-                            (r.label === targetLbl || r.label === baseLbl) &&
-                            Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
-                            Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
-                            Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
-                            Math.abs(r.cardRef.box.y2 - b.y2) < 2
-                        );
-                    }
-                    if (!match) {
-                        match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
-                    }
-                    if (match) c.item = { cardRef: match.cardRef };
-                }
-            }
-            const blob = buildSelectedPdf(activeForPdf, '');
-            if (!blob) return null;
-            if (uiState && uiState.currentPdfUrl) URL.revokeObjectURL(uiState.currentPdfUrl);
-            const nextUrl = URL.createObjectURL(blob);
-            if (uiState) uiState.currentPdfUrl = nextUrl;
-            prevState.url = nextUrl;
-            prevState.lastBlob = blob;
-            return { blob, nextUrl };
-        };
-
-        prevState.ensurePdf = async () => {
-            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
-            if (!activeForPdf.length) return null;
-            return await buildPdfBlobForActive(activeForPdf);
-        };
-
         const updatePreview = async () => {
             if (prevTimer) clearTimeout(prevTimer);
             const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
