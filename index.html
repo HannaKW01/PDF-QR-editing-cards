@@ -1384,10 +1384,10 @@
         const hTitle = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700', flexShrink: '0' }, { textContent: 'Фильтры' });
         const searchWrap = mk('div', {
             position: 'relative', display: 'inline-flex', alignItems: 'center',
-            width: '180px', maxWidth: '100%', height: '22px', background: '#121216',
+            width: '130px', maxWidth: '100%', height: '22px', background: '#121216',
             border: '1px solid #444', borderRadius: '4px', padding: '0 6px',
-            boxSizing: 'border-box', gap: '4px'
-        });
+            boxSizing: 'border-box', gap: '4px', flexShrink: '1'
+        }, { className: 'qr-flt-search-wrap' });
         const searchIcon = svgEl('svg', {
             width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none',
             stroke: '#888', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
@@ -1402,7 +1402,7 @@
             flex: '1', minWidth: '0', height: '100%', background: 'transparent',
             border: 'none', outline: 'none', color: '#e6e6e6',
             fontFamily: 'monospace', fontSize: '12px', padding: '0'
-        }, { type: 'text', value: initSearchVal, placeholder: 'Поиск ячейки...', title: 'Фильтр по названию ячейки (таблица, карточки, предпросмотр)' });
+        }, { type: 'text', value: initSearchVal, placeholder: 'Поиск', title: 'Фильтр по названию ячейки (таблица, карточки, предпросмотр)' });
         const searchClearBtn = mk('button', {
             display: initSearchVal ? 'inline-flex' : 'none', alignItems: 'center', justifyContent: 'center',
             width: '14px', height: '14px', padding: '0', background: 'transparent',
@@ -1432,7 +1432,7 @@
         const clrBtn = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px',
             padding: '0', background: '#1e1e26', color: '#ccc', border: '1px solid #444', borderRadius: '4px', cursor: 'pointer'
-        }, { type: 'button', title: 'Очистить все настройки фильтра' });
+        }, { type: 'button', title: 'Очистить все настройки фильтра', className: 'qr-flt-action-btn' });
         const clrSvg = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
         clrSvg.append(
             svgEl('path', { d: 'M3 6h18' }),
@@ -1445,7 +1445,7 @@
         const appBtn = mk('button', {
             background: ACCENT, color: '#fff', border: 'none', borderRadius: '4px',
             padding: '4px 12px', height: '24px', fontSize: '11px', fontWeight: '700', cursor: 'pointer'
-        }, { type: 'button', textContent: 'Применить' });
+        }, { type: 'button', textContent: 'Применить', className: 'qr-flt-action-btn' });
         const spBtn = makeSpoilerBtn(spoilerState ? spoilerState.filters : true, (collapsed) => {
             if (spoilerState) spoilerState.filters = collapsed;
             const box = tbl.closest('.qr-flt-box');
@@ -3151,6 +3151,12 @@
                 }
                 .qr-mob-block-hdr {
                     display: flex !important;
+                }
+                .qr-flt-search-wrap {
+                    width: 115px !important;
+                }
+                .qr-flt-box.is-collapsed .qr-flt-action-btn {
+                    display: none !important;
                 }
                 .qr-flt-box.is-collapsed .qr-flt-table tbody {
                     display: none !important;
