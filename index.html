@@ -2997,7 +2997,6 @@
         if (!buf) return Array.of();
         const rows = await parsePdf(buf, name);
         if (rows.length > 0) {
-            rows._cachedInPageMap = true;
             parsedCache.set(name, rows);
             await saveParsedDb(name, rows);
         }
