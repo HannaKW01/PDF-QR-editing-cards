@@ -1,4 +1,4 @@
-const CACHE_NAME = 'editing-cards-pdf-qr-2026.12.12.23.38';
+const CACHE_NAME = 'editing-cards-pdf-qr-2026.12.18.00.43';
 const ASSETS = [
     './',
     './index.html',
@@ -8,7 +8,6 @@ const ASSETS = [
     './pdf.min.js',
     './pdf.worker.min.js'
 ];
-
 self.addEventListener('install', (e) => {
     e.waitUntil(
         caches.open(CACHE_NAME).then((cache) =>
@@ -17,7 +16,6 @@ self.addEventListener('install', (e) => {
     );
     self.skipWaiting();
 });
-
 self.addEventListener('activate', (e) => {
     e.waitUntil(
         caches.keys().then((keys) =>
@@ -25,7 +23,6 @@ self.addEventListener('activate', (e) => {
         ).then(() => self.clients.claim())
     );
 });
-
 self.addEventListener('fetch', (e) => {
     e.respondWith(
         caches.match(e.request).then((cached) => cached || fetch(e.request))

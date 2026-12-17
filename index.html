@@ -21,7 +21,6 @@
     const ACCENT = '#d45c9e';
     const EQUIP_ORDER = { island: 1, wall: 2, endA: 3, endB: 4, cart: 5 };
     const COLOR_ORDER = Array.of('З*', 'З', 'Ж', 'К', 'С', 'О', 'Ф');
-
     const DB_NAME = 'editing_cards_pdf_qr_db';
     const DB_VER = 1;
     const STORE_NAME = 'pdfs';
@@ -32,10 +31,8 @@
     const memCardsStore = new Map();
     let pdfMenuOpen = false;
     let shopMenuOpen = false;
-
     const parsedCache = new Map();
     const defaultSpoilers = () => ({ filters: true, main: false, cards: false, preview: true });
-
     let shopUiState = {
         shop: '',
         flt: { initialized: false },
@@ -45,7 +42,6 @@
         previewDom: null,
         spoilers: defaultSpoilers()
     };
-
     const openDb = () => new Promise((res, rej) => {
         if (!window.indexedDB) { res(null); return; }
         const req = indexedDB.open(DB_NAME, DB_VER);
@@ -58,7 +54,6 @@
         req.onsuccess = () => res(req.result);
         req.onerror = () => rej(req.error);
     });
-
     const dbOp = async (storeName, mode, fn) => {
         const db = await openDb();
         if (!db) return null;
@@ -70,13 +65,11 @@
             else { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }
         });
     };
-
     const savePdf = async (name, buf) => {
         const rec = { name, buf, ts: Date.now() };
         memStore.set(name, rec);
         try { await dbOp(STORE_NAME, 'readwrite', (st) => st.put(rec)); } catch (e) {}
     };
-
     const getPdfByName = async (name) => {
         try {
             const res = await dbOp(STORE_NAME, 'readonly', (st) => st.get(name));
@@ -84,7 +77,6 @@
         } catch (e) {}
         return memStore.get(name) || null;
     };
-
     const getPdfNames = async () => {
         try {
             const all = await dbOp(STORE_NAME, 'readonly', (st) => st.getAllKeys());
@@ -92,7 +84,6 @@
         } catch (e) {}
         return Array.from(memStore.keys());
     };
-
     const saveParsedDb = async (name, rows) => {
         const cleanRows = rows.map((r) => ({
             qr: r.qr || '',
@@ -106,7 +97,6 @@
             await dbOp(PARSED_STORE, 'readwrite', (st) => st.put({ name, rows: cleanRows, dbg: rows._dbg || null }));
         } catch (e) {}
     };
-
     const getParsedDb = async (name) => {
         try {
             const rec = await dbOp(PARSED_STORE, 'readonly', (st) => st.get(name));
@@ -118,7 +108,6 @@
         } catch (e) {}
         return null;
     };
-
     const delPdf = async (name) => {
         memStore.delete(name);
         parsedCache.delete(name);
@@ -126,7 +115,6 @@
         try { await dbOp(STORE_NAME, 'readwrite', (st) => st.delete(name)); } catch (e) {}
         try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(name)); } catch (e) {}
     };
-
     let saveCardsTimer = null;
     const saveShopCards = (shopId, cardsList) => {
         if (!shopId) return;
@@ -148,7 +136,6 @@
             dbOp(CARDS_STORE, 'readwrite', (st) => st.put({ shop: shopId, cards: clean })).catch(() => {});
         }, 350);
     };
-
     const getSavedShopCards = async (shopId) => {
         if (!shopId) return Array.of();
         try {
@@ -157,7 +144,6 @@
         } catch (e) {}
         return memCardsStore.get(shopId) || Array.of();
     };
-
     const pickFiles = (accept, multiple) => new Promise((res, rej) => {
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = accept || '*/*'; inp.multiple = Boolean(multiple); inp.style.display = 'none';
@@ -172,7 +158,6 @@
         };
         document.body.appendChild(inp); inp.click();
     });
-
     const inflateRaw = async (u8, fmt = 'deflate') => {
         const ds = new DecompressionStream(fmt);
         const w = ds.writable.getWriter();
@@ -186,13 +171,11 @@
         for (const c of ch) { out.set(c, off); off += c.length; }
         return out;
     };
-
     const inflatePdf = async (u8) => {
         try { return await inflateRaw(u8, 'deflate'); } catch (e) {}
         try { return await inflateRaw(u8.subarray(2), 'deflate-raw'); } catch (e) {}
         return new Uint8Array(0);
     };
-
     const getStream = async (bytes, dictStr, streamIdx, resolveLenFn) => {
         let m = streamIdx + 6;
         if (bytes[m] === 13 && bytes[m + 1] === 10) m += 2;
@@ -216,7 +199,6 @@
         const raw = bytes.subarray(m, e);
         return dictStr.includes('/FlateDecode') ? await inflatePdf(raw) : raw;
     };
-
     const parseOps = (str) => {
         const toks = Array.of();
         let i = 0, n = str.length;
@@ -256,14 +238,12 @@
         }
         return toks;
     };
-
     const mul = (a, b) => Array.of(
         a.at(0) * b.at(0) + a.at(1) * b.at(2), a.at(0) * b.at(1) + a.at(1) * b.at(3),
         a.at(2) * b.at(0) + a.at(3) * b.at(2), a.at(2) * b.at(1) + a.at(3) * b.at(3),
         a.at(4) * b.at(0) + a.at(5) * b.at(2) + b.at(4), a.at(4) * b.at(1) + a.at(5) * b.at(3) + b.at(5)
     );
     const pt = (m, x, y) => ({ x: x * m.at(0) + y * m.at(2) + m.at(4), y: x * m.at(1) + y * m.at(3) + m.at(5) });
-
     const decWin1251 = (hex) => {
         const clean = hex.replace(/\s+/g, '');
         const b = new Uint8Array(clean.length / 2);
@@ -290,13 +270,11 @@
         let path = Array.of(), cx = 0, cy = 0, sx = 0, sy = 0;
         const texts = Array.of(), qrBoxes = Array.of(), boxes = Array.of(), imgPlacements = Array.of();
         let cur = Array.of();
-
         const flush = (close) => {
             if (close) cur.push({ x: sx, y: sy });
             if (cur.length >= 2) path.push(cur);
             cur = Array.of();
         };
-
         const finPath = (fill) => {
             flush(false);
             if (!path.length) return;
@@ -323,7 +301,6 @@
             }
             path = Array.of();
         };
-
         const decodeHex = (hexStr) => {
             if (cmap && cmap.size > 0) {
                 const clean = hexStr.replace(/\s+/g, '').toUpperCase();
@@ -341,7 +318,6 @@
             }
             return decWin1251(hexStr);
         };
-
         for (let i = 0; i < toks.length; i++) {
             const tk = toks.at(i);
             if (tk.t === 'a') {
@@ -425,7 +401,6 @@
         for (const imp of imgPlacements) {
             clusters.push({ x1: imp.x1, y1: imp.y1, x2: imp.x2, y2: imp.y2, isImg: true, imgInfo: imp.imgInfo, items: Array.of() });
         }
-
         boxes.sort((a, b) => (a.w * a.h) - (b.w * b.h));
         return clusters
             .filter((c) => (c.isImg || c.items.length > 16 || c.items.some((it) => it.polySub)) && (c.x2 - c.x1) > 18)
@@ -435,7 +410,6 @@
                     || { x1: cl.x1 - 105, y1: cl.y1 - 16, x2: cl.x2 + 14, y2: cl.y2 + 14, w: (cl.x2 - cl.x1) + 119, h: (cl.y2 - cl.y1) + 30 };
                 if (sb.y1 < -2 || sb.y2 > h + 2 || cl.y1 < 5 || cl.y2 > h - 2) return null;
                 const orient = sb.w > sb.h ? 'h' : 'v';
-
                 const ct = Array.of();
                 for (const t of texts) {
                     if (t.x >= sb.x1 - 1 && t.x <= sb.x2 + 1 && t.y >= sb.y1 - 1 && t.y <= sb.y2 + 1) {
@@ -445,13 +419,11 @@
                     }
                 }
                 ct.sort((a, b) => b.y - a.y || a.x - b.x);
-
                 let side = '';
                 const codeParts = Array.of();
                 const isEndCap = ct.some((t) => /^[АБ](?:\.|$)/i.test(t.text.trim()));
                 const vertNums = (!isEndCap && orient === 'v') ? ct.filter((t) => /^\d+$/.test(t.text.trim())).sort((a, b) => Math.abs(a.x - cxM) - Math.abs(b.x - cxM)) : Array.of();
                 const bestVertNum = vertNums.length ? vertNums[0].text.trim() : null;
-
                 for (const t of ct) {
                     const s = t.text.replace(/\s+/g, '');
                     if (!s) continue;
@@ -463,15 +435,12 @@
                         codeParts.push(s);
                     }
                 }
-
                 let mainLbl = codeParts.join('.').replace(/\.{2,}/g, '.').replace(/\.+$/, '');
                 mainLbl = mainLbl.replace(/^([САБТ])\.(?=\d)/, '$1.').replace(/^([САБТ])(?=\d)/, '$1.');
                 mainLbl = mainLbl.replace(/(\d)(З\*|[ЗЖКСОФ])$/, '$1.$2');
-
                 const sideLow = side.toLowerCase();
                 const subLbl = sideLow.includes('старт') ? 'старт' : (sideLow.includes('финиш') ? 'финиш' : '');
                 const fullLbl = (mainLbl && subLbl) ? `${mainLbl} - ${subLbl}` : (mainLbl || subLbl || 'не определено');
-
                 return {
                     label: fullLbl,
                     orient,
@@ -481,7 +450,6 @@
                 };
             }).filter(Boolean);
     };
-
     const decodeQr = (cl) => {
         if (cl.isImg && cl.imgInfo) {
             const { width: iw, height: ih, rawBytes, bpc, cs } = cl.imgInfo;
@@ -495,7 +463,6 @@
             const imgData = ctx.createImageData(iw, ih);
             const d = imgData.data;
             const totalPx = iw * ih;
-
             if (bpc === 1) {
                 const rowBytes = Math.ceil(iw / 8);
                 for (let y = 0; y < ih; y++) {
@@ -525,7 +492,6 @@
             const res = window.jsQR(fullImg.data, cv.width, cv.height, { inversionAttempts: 'attemptBoth' });
             return { code: res ? res.data : null, url: cv.toDataURL('image/png') };
         }
-
         const mod = cl.mod || 2, pad = 24;
         const w = Math.ceil((cl.x2 - cl.x1) / mod * 4) + pad * 2;
         const h = Math.ceil((cl.y2 - cl.y1) / mod * 4) + pad * 2;
@@ -558,7 +524,6 @@
     };
     const pageCache = new Map();
     let pageSeq = 1;
-
     function buildSelectedPdf(cards, outName) {
         const valid = Array.of();
         for (const c of cards) {
@@ -567,13 +532,11 @@
             for (let k = 0; k < qty; k++) valid.push(c);
         }
         if (!valid.length) return null;
-
         const latin1ToBytes = (str) => {
             const u = new Uint8Array(str.length);
             for (let i = 0; i < str.length; i++) u[i] = str.charCodeAt(i) & 0xff;
             return u;
         };
-
         const concatU8 = (arrays) => {
             const total = arrays.reduce((s, a) => s + a.length, 0);
             const res = new Uint8Array(total);
@@ -581,11 +544,9 @@
             for (const a of arrays) { res.set(a, off); off += a.length; }
             return res;
         };
-
         const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
         const pages = Array.of(Array.of());
         let cx = mL, cTop = mT, rMax = 0;
-
         for (const en of valid) {
             const ref = en.item.cardRef;
             const oW = Math.max(1, ref.box.x2 - ref.box.x1);
@@ -593,7 +554,6 @@
             const sc = (en.pct || 100) / 100;
             const sW = Number((oW * sc).toFixed(2));
             const sH = Number((oH * sc).toFixed(2));
-
             if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
                 cx = mL;
                 cTop = Number((cTop + rMax).toFixed(2));
@@ -610,19 +570,15 @@
             cx = Number((cx + sW).toFixed(2));
             rMax = Math.max(rMax, sH);
         }
-
         const objs = Array.of(null);
         const addObj = (bytes) => { objs.push(bytes); return objs.length - 1; };
-
         const catId = addObj(new Uint8Array(0));
         const pagesId = addObj(new Uint8Array(0));
-
         const srcToFormId = new Map();
         const getOrCreateForm = (pageId) => {
             if (srcToFormId.has(pageId)) return srcToFormId.get(pageId);
             const cached = pageCache.get(pageId);
             if (!cached) return null;
-
             const importedMap = new Map();
             const cloneSrcObj = (oldId) => {
                 if (importedMap.has(oldId)) return importedMap.get(oldId);
@@ -631,7 +587,6 @@
                 if (!rawBytes) return oldId;
                 const slotId = addObj(new Uint8Array(0));
                 importedMap.set(oldId, slotId);
-
                 const rawStr = new TextDecoder('latin1').decode(rawBytes);
                 const sIdx = rawStr.indexOf('stream');
                 if (sIdx !== -1) {
@@ -644,7 +599,6 @@
                 }
                 return slotId;
             };
-
             const resBody = (cached.resBody || '<< >>').replace(/(\d+)\s+\d+\s+R/g, (m, rId) => `${cloneSrcObj(parseInt(rId, 10))} 0 R`);
             const wrappedStream = concatU8(Array.of(
                 latin1ToBytes('q\n'),
@@ -657,13 +611,11 @@
             srcToFormId.set(pageId, fId);
             return fId;
         };
-
         const pageObjIds = Array.of();
         for (const pItems of pages) {
             const xobjDict = Array.of();
             const ops = Array.of();
             const localForms = new Map();
-
             for (const it of pItems) {
                 const fId = getOrCreateForm(it.ref.pageId);
                 if (!fId) continue;
@@ -681,7 +633,6 @@
                 const tx = (it.tX - x1 * it.sc).toFixed(3);
                 const ty = (it.tY - y1 * it.sc).toFixed(3);
                 const sStr = it.sc.toFixed(4);
-
                 ops.push(
                     'q',
                     `${sStr} 0 0 ${sStr} ${tx} ${ty} cm`,
@@ -694,22 +645,17 @@
                     'Q'
                 );
             }
-
             const cBytes = latin1ToBytes(ops.join('\n'));
             const cStream = concatU8(Array.of(latin1ToBytes(`<< /Length ${cBytes.length} >>\nstream\n`), cBytes, latin1ToBytes('\nendstream')));
             const cId = addObj(cStream);
-
             const pStr = `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pW} ${pH}] /Resources << /XObject << ${xobjDict.join(' ')} >> >> /Contents ${cId} 0 R >>`;
             pageObjIds.push(addObj(latin1ToBytes(pStr)));
         }
-
         objs[pagesId] = latin1ToBytes(`<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageObjIds.length} >>`);
         objs[catId] = latin1ToBytes(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
-
         const parts = Array.of(latin1ToBytes('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'));
         let offset = parts[0].length;
         const xrefOffsets = Array.of(0);
-
         for (let id = 1; id < objs.length; id++) {
             xrefOffsets.push(offset);
             const head = latin1ToBytes(`${id} 0 obj\n`);
@@ -717,7 +663,6 @@
             parts.push(head, objs[id], tail);
             offset += head.length + objs[id].length + tail.length;
         }
-
         const xrefStart = offset;
         const xrefLines = Array.of('xref', `0 ${objs.length}`, '0000000000 65535 f ');
         for (let id = 1; id < objs.length; id++) {
@@ -731,7 +676,6 @@
             '%%EOF'
         );
         parts.push(latin1ToBytes(xrefLines.join('\n')));
-
         const pdfBlob = new Blob(parts, { type: 'application/pdf' });
         if (outName) {
             const url = URL.createObjectURL(pdfBlob);
@@ -785,14 +729,12 @@
             }
         }
     };
-
     const parsePdf = async (buf, fileName = '', skipQrDecode = false) => {
         const bytes = new Uint8Array(buf), txt = new TextDecoder('latin1').decode(bytes);
         const rows = Array.of(), objRe = /(\d+)\s+(\d+)\s+obj\b/g;
         const objs = Array.of();
         let m;
         while ((m = objRe.exec(txt)) !== null) objs.push({ id: parseInt(m.at(1), 10), idx: m.index });
-
         const getObjRaw = (id) => {
             const idx = objs.findIndex((x) => x.id === id);
             if (idx === -1) return null;
@@ -800,7 +742,6 @@
             const end = txt.indexOf('endobj', start);
             return end !== -1 ? txt.slice(start, end + 6) : null;
         };
-
         const getObjBytes = (id) => {
             const idx = objs.findIndex((x) => x.id === id);
             if (idx === -1) return null;
@@ -815,7 +756,6 @@
             }
             return bytes.subarray(bodyStart, bodyEnd);
         };
-
         const extractDict = (s, startPos) => {
             let d = 0, i = startPos;
             while (i < s.length - 1) {
@@ -825,7 +765,6 @@
             }
             return '<< >>';
         };
-
         const resolveRes = (resStr, visited = new Set()) => {
             return resStr.replace(/(\d+)\s+\d+\s+R/g, (match, idStr) => {
                 const id = parseInt(idStr, 10);
@@ -834,17 +773,14 @@
                 if (!raw) return match;
                 const nextVisited = new Set(visited);
                 nextVisited.add(id);
-
                 const sIdx = raw.indexOf('stream');
                 if (sIdx !== -1) return match;
-
                 const dStart = raw.indexOf('<<');
                 if (dStart === -1) return match;
                 const dict = extractDict(raw, dStart);
                 return resolveRes(dict, nextVisited);
             });
         };
-
         const resolveObjInt = (id) => {
             const raw = getObjRaw(id);
             if (!raw) return -1;
@@ -874,7 +810,6 @@
                 extraChunks.push(bodyTxt.slice(startP, endP));
             }
         }
-
         let fallbackResBody = '<< >>';
         for (const o of objs) {
             const raw = getObjRaw(o.id);
@@ -889,7 +824,6 @@
                 }
             }
         }
-
         const allPageChunks = objs.map((o, i) => txt.slice(o.idx, i + 1 < objs.length ? objs.at(i + 1).idx : txt.length)).concat(extraChunks);
         const pageObjs = Array.of();
         for (const chunk of allPageChunks) {
@@ -897,7 +831,6 @@
                 const mb = chunk.match(/\/MediaBox\s*\[\s*([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s*\]/);
                 const w = mb ? parseFloat(mb.at(3)) - parseFloat(mb.at(1)) : 595;
                 const h = mb ? parseFloat(mb.at(4)) - parseFloat(mb.at(2)) : 842;
-
                 let resBody = fallbackResBody;
                 const rMatch = chunk.match(/\/Resources\s*(\d+)\s+\d+\s+R/);
                 if (rMatch) {
@@ -912,7 +845,6 @@
                         if (dStart !== -1) resBody = resolveRes(extractDict(chunk, dStart));
                     }
                 }
-
                 const cIds = Array.of();
                 const cmArr = chunk.match(/\/Contents\s*\[([^\]]+)\]/);
                 if (cmArr) {
@@ -924,7 +856,6 @@
                 if (cIds.length) pageObjs.push({ w, h, cIds, resBody });
             }
         }
-
         const getDecodedStream = async (id) => {
             const obj = objs.find((x) => x.id === id);
             if (!obj) return null;
@@ -937,7 +868,6 @@
             if (sRel === -1) return null;
             return await getStream(bytes, dict, obj.idx + sRel, resolveObjInt);
         };
-
         const cmap = new Map();
         for (const o of objs) {
             const raw = getObjRaw(o.id);
@@ -956,7 +886,6 @@
                 parseCmapText(raw, cmap);
             }
         }
-
         let dbgTexts = 0, dbgPaths = 0, dbgImgs = 0;
         for (const pObj of pageObjs) {
             let fullStream = '';
@@ -969,7 +898,6 @@
                 }
             }
             if (!fullStream) continue;
-
             const xobjImages = new Map();
             const xoPos = pObj.resBody.indexOf('/XObject');
             if (xoPos !== -1) {
@@ -1003,12 +931,10 @@
                     }
                 }
             }
-
             const totalLen = u8Parts.reduce((s, a) => s + a.length, 0);
             const mergedStream = new Uint8Array(totalLen);
             let off = 0;
             for (const a of u8Parts) { mergedStream.set(a, off); off += a.length; }
-
             const pageId = pageSeq++;
             pageCache.set(pageId, {
                 streamBytes: mergedStream,
@@ -1017,13 +943,11 @@
                 pageH: pObj.h,
                 getObjBytes
             });
-
             const dbgStats = { texts: 0, paths: 0, imgs: 0 };
             const foundItems = parseContent(fullStream, pObj.w, pObj.h, pageId, fileName, xobjImages, dbgStats, cmap);
             dbgTexts += dbgStats.texts;
             dbgPaths += dbgStats.paths;
             dbgImgs += dbgStats.imgs;
-
             for (const item of foundItems) {
                 const d = skipQrDecode ? { code: '', url: '' } : decodeQr(item.cl);
                 rows.push({
@@ -1052,7 +976,6 @@
         }
         return { equip, num: rest.trim(), color };
     };
-
     const getFileSortRank = (fileName) => {
         const low = String(fileName || '').toLowerCase();
         if (low.includes('тележ') || /(?:^|[\s._-])т\./.test(low)) return 4;
@@ -1060,13 +983,11 @@
         if (low.includes('пристен') || /(?:^|[\s._-])с\./.test(low)) return 2;
         return 1;
     };
-
     const cmpFileNames = (a, b) => {
         const ra = getFileSortRank(a), rb = getFileSortRank(b);
         if (ra !== rb) return ra - rb;
         return String(a).localeCompare(String(b), 'ru', { numeric: true });
     };
-
     const cmpNumStr = (a, b) => {
         const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
         for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -1075,7 +996,6 @@
         }
         return String(a).localeCompare(String(b), 'ru');
     };
-
     const cmpCellLabels = (lblA, lblB) => {
         const a = parseProps(lblA), b = parseProps(lblB);
         if (EQUIP_ORDER[a.equip] !== EQUIP_ORDER[b.equip]) return EQUIP_ORDER[a.equip] - EQUIP_ORDER[b.equip];
@@ -1085,12 +1005,10 @@
         if (ia !== ib) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
         return String(lblA).localeCompare(String(lblB), 'ru');
     };
-
     const pairRows = (rows) => {
         const grp = new Map();
         let hasDir = false;
         const normKey = (s) => String(s || '').replace(/[\.\s]/g, '').trim().toUpperCase();
-
         rows.forEach((r, i) => {
             let b = String(r.label || '').trim(), side = 'start', hasSide = false;
             const low = b.toLowerCase();
@@ -1098,19 +1016,15 @@
             else if (low.endsWith(' - финиш')) { b = b.slice(0, -8).trim(); side = 'finish'; hasDir = true; hasSide = true; }
             else if (low === 'старт') { b = ''; hasDir = true; hasSide = true; }
             else if (low === 'финиш') { b = ''; side = 'finish'; hasDir = true; hasSide = true; }
-
             b = b.replace(/\.+$/, '').trim();
             const orient = r.orient || 'h';
             const qrCode = String(r.qr || '').trim();
             const gk = normKey(b) || (qrCode ? `QR_${qrCode}` : `__e_${i + 1}`);
-
             if (!grp.has(gk)) grp.set(gk, { label: b, start: null, finish: null });
             else if (b.length > grp.get(gk).label.length) grp.get(gk).label = b;
-
             const en = grp.get(gk);
             const dispLbl = en.label || b;
             const cardObj = { img: r.img, code: qrCode, cell: dispLbl, orient, cardRef: r.cardRef, sourceFile: r.sourceFile || '' };
-
             if (!en[side]) {
                 en[side] = { code: qrCode, cell: dispLbl, hasSide, v: null, h: null };
                 en[side][orient] = cardObj;
@@ -1124,21 +1038,17 @@
                 en.finish[orient] = cardObj;
             }
         });
-
         const sortedRows = Array.from(grp.values())
             .filter((r) => r.label && r.label !== 'не определено')
             .sort((a, b) => cmpCellLabels(a.label, b.label));
-
         for (const r of sortedRows) {
             if (r.start && r.finish) {
                 r.start.hasSide = true;
                 r.finish.hasSide = true;
             }
         }
-
         return { hasDir, rows: sortedRows };
     };
-
     const cmpSavedCards = (a, b) => {
         const oa = a.orient === 'h' ? 0 : 1, ob = b.orient === 'h' ? 0 : 1;
         if (oa !== ob) return oa - ob;
@@ -1154,21 +1064,18 @@
         if (ta.sideRank !== tb.sideRank) return ta.sideRank - tb.sideRank;
         return (b.pct || 100) - (a.pct || 100);
     };
-
     const mk = (tag, st, pr) => {
         const el = document.createElement(tag);
         if (st) Object.assign(el.style, st);
         if (pr) Object.assign(el, pr);
         return el;
     };
-
     const svgEl = (tag, attrs) => {
         const ns = ['http:', '', 'www.w3.org', '2000', 'svg'].join('/');
         const el = document.createElementNS(ns, tag);
         for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
         return el;
     };
-
     const makeSpoilerBtn = (isCollapsedInit, onToggle) => {
         let collapsed = Boolean(isCollapsedInit);
         const b = mk('button', {
@@ -1181,30 +1088,25 @@
             className: 'qr-mob-spoiler-btn',
             title: collapsed ? 'Развернуть блок' : 'Свернуть блок'
         });
-
         const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
         const poly = svgEl('polyline', { points: collapsed ? '9 6 15 12 9 18' : '6 9 12 15 18 9' });
         s.appendChild(poly);
         b.appendChild(s);
-
         const sync = () => {
             poly.setAttribute('points', collapsed ? '9 6 15 12 9 18' : '6 9 12 15 18 9');
             b.title = collapsed ? 'Развернуть блок' : 'Свернуть блок';
         };
-
         b.onclick = (e) => {
             e.stopPropagation();
             collapsed = !collapsed;
             sync();
             if (onToggle) onToggle(collapsed);
         };
-
         return {
             el: b,
             setCollapsed: (v) => { collapsed = Boolean(v); sync(); }
         };
     };
-
     const makeQrBtn = (title, onClick) => {
         const b = mk('button', { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', padding: '0', background: '#25252e', color: '#ccc', border: '1px solid #444', borderRadius: '5px', cursor: 'pointer', verticalAlign: 'middle' }, { title, type: 'button' });
         const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
@@ -1220,7 +1122,6 @@
         b.onclick = (e) => { e.stopPropagation(); onClick(); };
         return b;
     };
-
     const makeCopyBtn = (title, getText) => {
         const b = mk('button', { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', padding: '0', background: '#25252e', color: '#ccc', border: '1px solid #444', borderRadius: '5px', cursor: 'pointer', verticalAlign: 'middle' }, { title, type: 'button' });
         const icCopy = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
@@ -1247,7 +1148,6 @@
     const makeOrientSwitch = (title, initMode, enabled, onToggle) => {
         let mode = initMode || 'both';
         let available = true;
-
         const b = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', padding: '0',
             background: enabled ? '#25252e' : '#1a1a20',
@@ -1255,10 +1155,8 @@
             border: enabled ? '1px solid #444' : '1px solid #2b2b34',
             borderRadius: '4px', cursor: enabled ? 'pointer' : 'not-allowed', verticalAlign: 'middle', boxSizing: 'border-box'
         }, { title, type: 'button', disabled: !enabled });
-
         const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
         b.appendChild(s);
-
         const paint = () => {
             s.textContent = '';
             if (mode === 'v') {
@@ -1276,7 +1174,6 @@
             } else {
                 s.appendChild(svgEl('rect', { x: '3', y: '6', width: '18', height: '12', rx: '2' }));
             }
-
             if (!enabled) {
                 b.style.background = '#1a1a20';
                 b.style.color = '#444';
@@ -1291,7 +1188,6 @@
                 b.style.borderColor = '#444';
             }
         };
-
         paint();
         b.onmouseenter = () => { if (enabled) b.style.borderColor = ACCENT; };
         b.onmouseleave = () => { if (enabled) paint(); };
@@ -1300,7 +1196,6 @@
             if (!enabled) return;
             if (onToggle) onToggle(mode);
         };
-
         return {
             el: b,
             getMode: () => mode,
@@ -1311,7 +1206,6 @@
             }
         };
     };
-
     const makePctInput = (initVal, title, onCommit) => {
         const wrap = mk('div', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '1px',
@@ -1323,20 +1217,16 @@
             border: 'none', borderRadius: '0',
             padding: '1px 3px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle'
         }, { title });
-
         const setCornersColor = (c) => {
             wrap.style.backgroundImage = `linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c})`;
         };
-
         const inp = mk('input', {
             width: `${Math.max(1, String(initVal).length)}ch`, minWidth: '1ch', maxWidth: '3ch',
             background: 'transparent', border: 'none', outline: 'none', color: ACCENT,
             fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', textAlign: 'right', padding: '0', margin: '0'
         }, { type: 'text', inputMode: 'numeric', maxLength: 3, value: String(initVal) });
-
         const pctSign = mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', userSelect: 'none' }, { textContent: '%' });
         wrap.append(inp, pctSign);
-
         const resize = () => { inp.style.width = `${Math.max(1, inp.value.length)}ch`; };
         const commit = () => {
             const digits = inp.value.replace(/[^\d]/g, '');
@@ -1345,16 +1235,13 @@
             resize();
             if (onCommit) onCommit(num);
         };
-
         inp.onfocus = () => { setCornersColor(ACCENT); inp.select(); };
         inp.onblur = () => { setCornersColor('#66667a'); commit(); };
         inp.oninput = () => { inp.value = inp.value.replace(/[^\d]/g, '').slice(0, 3); resize(); };
         inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
         wrap.onclick = () => inp.focus();
-
         return { el: wrap, input: inp, getValue: () => parseInt(inp.value, 10) || 100, setValue: (v) => { inp.value = String(v); resize(); } };
     };
-
     const makePctBadge = (val, box) => {
         const sc = (val || 100) / 100;
         let tip = 'Размер карточки';
@@ -1373,7 +1260,6 @@
             border: 'none', borderRadius: '0',
             padding: '1px 3px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle', flexShrink: '0', userSelect: 'none'
         }, { title: tip });
-
         const numSpan = mk('span', { color: '#9e9eb3', fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: String(val) });
         const pctSign = mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '%' });
         wrap.append(numSpan, pctSign);
@@ -1387,7 +1273,6 @@
         c.onchange = () => { if (onChange) onChange(c.checked); };
         return c;
     };
-
     const makePlusBtn = (title, enabledInit, onClick) => {
         let enabled = Boolean(enabledInit);
         const b = mk('button', {
@@ -1397,11 +1282,9 @@
             border: enabled ? '1px solid #444' : '1px solid #2b2b34',
             borderRadius: '5px', cursor: enabled ? 'pointer' : 'not-allowed', verticalAlign: 'middle', boxSizing: 'border-box'
         }, { title, type: 'button', disabled: !enabled });
-
         const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round' });
         s.append(svgEl('line', { x1: '12', y1: '5', x2: '12', y2: '19' }), svgEl('line', { x1: '5', y1: '12', x2: '19', y2: '12' }));
         b.appendChild(s);
-
         const setEnabled = (v) => {
             enabled = Boolean(v);
             b.disabled = !enabled;
@@ -1410,13 +1293,11 @@
             b.style.borderColor = enabled ? '#444' : '#2b2b34';
             b.style.cursor = enabled ? 'pointer' : 'not-allowed';
         };
-
         b.onmouseenter = () => { if (enabled) { b.style.borderColor = ACCENT; b.style.color = ACCENT; } };
         b.onmouseleave = () => { if (enabled) { b.style.borderColor = '#444'; b.style.color = '#ccc'; } };
         b.onclick = (e) => { e.stopPropagation(); if (enabled && onClick) onClick(); };
         return { el: b, setEnabled };
     };
-
     const makeTrashBtn = (title, onClick) => {
         const b = mk('button', { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '22px', height: '22px', padding: '0', background: 'transparent', color: '#888', border: 'none', borderRadius: '4px', cursor: 'pointer', verticalAlign: 'middle' }, { title, type: 'button' });
         const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
@@ -1427,7 +1308,6 @@
         b.onclick = (e) => { e.stopPropagation(); onClick(); };
         return b;
     };
-
     const showZoom = (src, code, title) => {
         const ov = mk('div', { position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '9999', padding: '20px' });
         const md = mk('div', { background: '#1e1e24', padding: '20px', borderRadius: '10px', textAlign: 'center', maxWidth: '420px', width: '100%', boxShadow: '0 10px 30px rgba(0,0,0,0.6)', color: '#fff', fontFamily: 'sans-serif' });
@@ -1437,7 +1317,6 @@
         ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
         md.append(hd, im, tx); ov.appendChild(md); document.body.appendChild(ov);
     };
-
     const EQUIP_ICONS = {
         island: {
             title: 'Островной стеллаж',
@@ -1476,46 +1355,39 @@
             ]
         }
     };
-
     const analyzeMeta = (pd) => {
         const parsedRows = pd.rows.map((p) => parseProps(p.label));
         return { parsedRows };
     };
-
     function createFilterTable(pd, meta, getRowOrientState, onApply, savedFlt, spoilerState) {
         const makePlusSvg = () => {
             const s = svgEl('svg', { width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.6', 'stroke-linecap': 'round' });
             s.append(svgEl('line', { x1: '12', y1: '5', x2: '12', y2: '19' }), svgEl('line', { x1: '5', y1: '12', x2: '19', y2: '12' }));
             return s;
         };
-
         const tbl = mk('table', {
             width: '100%', borderCollapse: 'collapse', background: '#121216',
             fontFamily: 'sans-serif', fontSize: '12px', color: '#e6e6e6',
             boxSizing: 'border-box', tableLayout: 'fixed'
         }, { className: 'qr-flt-table' });
-
         const colGroup = mk('colgroup');
         colGroup.append(
             mk('col', { width: '50%' }),
             mk('col', { width: '50%' })
         );
         tbl.appendChild(colGroup);
-
         const thead = mk('thead');
         const hRow = mk('tr', { height: '32px', background: '#25252e', borderBottom: '1px solid #444' });
         const thMerged = mk('th', { padding: '4px 10px', textAlign: 'left', fontWeight: '700', boxSizing: 'border-box' }, { colSpan: 2 });
         const hWrap = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' });
         const hLeftGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '10px', flex: '1', minWidth: '0' });
         const hTitle = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700', flexShrink: '0' }, { textContent: 'Фильтры' });
-
         const searchWrap = mk('div', {
             position: 'relative', display: 'inline-flex', alignItems: 'center',
             width: '180px', maxWidth: '100%', height: '22px', background: '#121216',
             border: '1px solid #444', borderRadius: '4px', padding: '0 6px',
             boxSizing: 'border-box', gap: '4px'
         });
-
         const searchIcon = svgEl('svg', {
             width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none',
             stroke: '#888', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
@@ -1525,21 +1397,18 @@
             svgEl('circle', { cx: '11', cy: '11', r: '7' }),
             svgEl('line', { x1: '20', y1: '20', x2: '16.2', y2: '16.2' })
         );
-
         const initSearchVal = savedFlt && savedFlt._rawSearch ? savedFlt._rawSearch : '';
         const searchInp = mk('input', {
             flex: '1', minWidth: '0', height: '100%', background: 'transparent',
             border: 'none', outline: 'none', color: '#e6e6e6',
             fontFamily: 'monospace', fontSize: '12px', padding: '0'
         }, { type: 'text', value: initSearchVal, placeholder: 'Поиск ячейки...', title: 'Фильтр по названию ячейки (таблица, карточки, предпросмотр)' });
-
         const searchClearBtn = mk('button', {
             display: initSearchVal ? 'inline-flex' : 'none', alignItems: 'center', justifyContent: 'center',
             width: '14px', height: '14px', padding: '0', background: 'transparent',
             border: 'none', color: '#888', fontSize: '13px', lineHeight: '1',
             cursor: 'pointer', flexShrink: '0'
         }, { type: 'button', textContent: '×', title: 'Очистить поиск' });
-
         searchInp.onfocus = () => { searchWrap.style.borderColor = ACCENT; };
         searchInp.onblur = () => { searchWrap.style.borderColor = '#444'; };
         let searchTimer = null;
@@ -1557,10 +1426,8 @@
             searchInp.oninput();
             searchInp.focus();
         };
-
         searchWrap.append(searchIcon, searchInp, searchClearBtn);
         hLeftGroup.append(hTitle, searchWrap);
-
         const hBtns = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '6px' });
         const clrBtn = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px',
@@ -1575,24 +1442,20 @@
         clrBtn.appendChild(clrSvg);
         clrBtn.onmouseenter = () => { clrBtn.style.borderColor = ACCENT; clrBtn.style.color = ACCENT; };
         clrBtn.onmouseleave = () => { clrBtn.style.borderColor = '#444'; clrBtn.style.color = '#ccc'; };
-
         const appBtn = mk('button', {
             background: ACCENT, color: '#fff', border: 'none', borderRadius: '4px',
             padding: '4px 12px', height: '24px', fontSize: '11px', fontWeight: '700', cursor: 'pointer'
         }, { type: 'button', textContent: 'Применить' });
-
         const spBtn = makeSpoilerBtn(spoilerState ? spoilerState.filters : true, (collapsed) => {
             if (spoilerState) spoilerState.filters = collapsed;
             const box = tbl.closest('.qr-flt-box');
             if (box) box.classList.toggle('is-collapsed', collapsed);
         });
-
         hBtns.append(clrBtn, appBtn, spBtn.el);
         hWrap.append(hLeftGroup, hBtns);
         thMerged.appendChild(hWrap);
         hRow.appendChild(thMerged);
         thead.appendChild(hRow);
-
         const tbody = mk('tbody');
         const gridCells = Array.of();
         for (let r = 0; r < 4; r++) {
@@ -1610,7 +1473,6 @@
             tbody.appendChild(tr);
             gridCells.push(pair);
         }
-
         const mountCell = (rowIdx, colIdx, label) => {
             const td = gridCells[rowIdx][colIdx];
             const rowWrap = mk('div', {
@@ -1625,17 +1487,14 @@
             td.appendChild(rowWrap);
             return rowWrap;
         };
-
         const cellEquip = mountCell(0, 0, 'Вид');
         const cellSide = mountCell(1, 0, 'Старт/Финиш');
         const cellOrient = mountCell(2, 0, 'Ориентация карточек');
         const cellPct = mountCell(3, 0, 'Размер карточек');
-
         const cellNum1 = mountCell(0, 1, '№(1)');
         const cellNum2 = mountCell(1, 1, '№(2)');
         const cellNum3 = mountCell(2, 1, '№(3)');
         const cellNum4 = mountCell(3, 1, '№(4)');
-
         if (!savedFlt.initialized) {
             savedFlt.initialized = true;
             savedFlt.equips = new Set();
@@ -1677,7 +1536,6 @@
             b.onmouseleave = () => { if (st.enabled) st.paint(); };
             return st;
         };
-
         const equipWrap = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '5px' });
         const equipBtns = new Map();
         for (const key of Object.keys(EQUIP_ORDER)) {
@@ -1699,7 +1557,6 @@
             equipWrap.appendChild(st.el);
         }
         cellEquip.appendChild(equipWrap);
-
         const sideWrap = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '6px' });
         const sideBtns = new Map();
         for (const [id, lbl, tip] of Array.of(['start', 'L', 'Старт (L)'], ['finish', 'R', 'Финиш (R)'])) {
@@ -1716,7 +1573,6 @@
             sideWrap.appendChild(st.el);
         }
         cellSide.appendChild(sideWrap);
-
         const fltOrBtn = makeOrientSwitch('Ориентация карточек (обе / горизонтальная / вертикальная)', savedFlt.orientMode || 'h', pd.rows.length > 0, (curMode) => {
             const nextM = curMode === 'both' ? 'h' : (curMode === 'h' ? 'v' : 'both');
             savedFlt.orientMode = nextM;
@@ -1724,20 +1580,16 @@
             refreshAvailability();
         });
         cellOrient.appendChild(fltOrBtn.el);
-
         const fltPctCtrl = makePctInput(savedFlt.pctVal || 100, 'Размер карточек (50–100%)', (v) => {
             savedFlt.pctVal = v;
         });
         cellPct.appendChild(fltPctCtrl.el);
-
         let availNumsOrdered = Array.of();
         let availNumsSet = new Set();
-
         const isSingleNumValid = (val) => {
             const v = String(val || '').trim();
             return Boolean(v && availNumsSet.has(v));
         };
-
         const isRangeValid = (v1, v2) => {
             const a = String(v1 || '').trim(), b = String(v2 || '').trim();
             if (!a || !b || !availNumsSet.has(a) || !availNumsSet.has(b)) return false;
@@ -1745,7 +1597,6 @@
             const isP = x.includes('.') || y.includes('.');
             return availNumsOrdered.some((n) => n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0);
         };
-
         const makeDisabledNumBox = () => {
             const box = mk('div', { display: 'inline-flex', alignItems: 'center', flexShrink: '0' });
             const pBtn = mk('button', {
@@ -1757,13 +1608,11 @@
             box.appendChild(pBtn);
             return box;
         };
-
         const numContainer = mk('div', {
             display: 'flex', alignItems: 'flex-start', gap: '4px', flexWrap: 'nowrap',
             overflowX: 'auto', overflowY: 'hidden', flex: '1', minWidth: '0', height: '38px', boxSizing: 'border-box'
         });
         cellNum1.appendChild(numContainer);
-
         const num2Scroll = mk('div', {
             display: 'flex', alignItems: 'flex-start', gap: '5px', flexWrap: 'nowrap',
             overflowX: 'auto', overflowY: 'hidden', flex: '1', minWidth: '0', height: '38px', boxSizing: 'border-box'
@@ -1786,7 +1635,6 @@
         }
         num2Scroll.appendChild(colorWrap);
         cellNum2.appendChild(num2Scroll);
-
         cellNum3.appendChild(makeDisabledNumBox());
         cellNum4.appendChild(makeDisabledNumBox());
         const expandTokenNums = (tok) => {
@@ -1802,7 +1650,6 @@
             }
             return res;
         };
-
         const getCoveredNums = (excludeIdx = -1) => {
             const covered = new Set();
             savedFlt.numTokens.forEach((t, i) => {
@@ -1811,7 +1658,6 @@
             });
             return covered;
         };
-
         const isTokenValidAndNew = (tok, idx) => {
             const ok = tok.hasRange ? isRangeValid(tok.v1, tok.v2) : isSingleNumValid(tok.v1);
             if (!ok) return false;
@@ -1819,7 +1665,6 @@
             const myNums = expandTokenNums(tok);
             return Array.from(myNums).some((n) => !covered.has(n));
         };
-
         const makeMiniInp = (initVal, tok, idx, isSecond, onInput, onCommit) => {
             const inp = mk('input', {
                 width: `${Math.max(1, String(initVal || '').length)}ch`,
@@ -1828,7 +1673,6 @@
                 color: ACCENT, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700',
                 textAlign: 'center', padding: '0 4px', outline: 'none', boxSizing: 'content-box'
             }, { type: 'text', value: initVal || '' });
-
             const syncColor = () => {
                 inp.style.width = `${Math.max(1, inp.value.length)}ch`;
                 if (!inp.value || tok.committed) {
@@ -1848,7 +1692,6 @@
                 }
             };
             syncColor();
-
             inp.onfocus = () => {
                 tok.committed = false;
                 inp.style.borderColor = ACCENT;
@@ -1879,7 +1722,6 @@
         addPlusBtn.appendChild(makePlusSvg());
         addPlusBtn.onmouseenter = () => { if (!addPlusBtn.disabled) { addPlusBtn.style.borderColor = ACCENT; addPlusBtn.style.color = ACCENT; } };
         addPlusBtn.onmouseleave = () => { if (!addPlusBtn.disabled) { addPlusBtn.style.borderColor = '#444'; addPlusBtn.style.color = '#ccc'; } };
-
         const renderNumTokens = (focusTarget = null) => {
             numContainer.textContent = '';
             savedFlt.numTokens.forEach((tok, idx) => {
@@ -1887,7 +1729,6 @@
                     numContainer.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700', userSelect: 'none' }, { textContent: ',' }));
                 }
                 const chip = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '2px', flexShrink: '0' });
-
                 const commitToken = (nextFocused) => {
                     if (nextFocused && chip.contains(nextFocused)) return;
                     if (!isTokenValidAndNew(tok, idx)) {
@@ -1906,10 +1747,8 @@
                     }
                     renderNumTokens();
                 };
-
                 const inp1 = makeMiniInp(tok.v1, tok, idx, false, (val) => { tok.v1 = val; }, commitToken);
                 chip.appendChild(inp1);
-
                 if (!tok.hasRange) {
                     const dashBtn = mk('button', {
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '16px', height: '22px',
@@ -1931,19 +1770,16 @@
                         setTimeout(() => inp2.focus(), 0);
                     }
                 }
-
                 if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v1') {
                     setTimeout(() => inp1.focus(), 0);
                 }
                 numContainer.appendChild(chip);
             });
-
             addPlusBtn.disabled = availNumsSet.size === 0;
             addPlusBtn.style.opacity = availNumsSet.size === 0 ? '0.4' : '1';
             addPlusBtn.style.cursor = availNumsSet.size === 0 ? 'not-allowed' : 'pointer';
             numContainer.appendChild(addPlusBtn);
         };
-
         addPlusBtn.onclick = () => {
             if (addPlusBtn.disabled) return;
             savedFlt.numTokens.push({ v1: '', hasRange: false, v2: '', committed: false });
@@ -1959,11 +1795,9 @@
             });
             return out;
         };
-
         const refreshAvailability = () => {
             const slots = getAvailableSlots();
             const availEquips = new Set(slots.map((x) => x.pr.equip));
-
             for (const [k, st] of equipBtns) {
                 st.enabled = availEquips.has(k);
                 if (!st.enabled && st.active) {
@@ -1972,20 +1806,16 @@
                 }
                 st.paint();
             }
-
             const byEquip = savedFlt.equips.size ? slots.filter((x) => savedFlt.equips.has(x.pr.equip)) : Array.of();
-
             const availColors = new Set();
             const availSides = new Set();
             const ints = new Set();
             const pairs = new Set();
-
             for (const x of byEquip) {
                 if (x.pr.color) availColors.add(x.pr.color);
                 if (x.hasSide) availSides.add(x.side);
                 if (x.pr.num) (x.pr.num.includes('.') ? pairs : ints).add(x.pr.num);
             }
-
             for (const [c, st] of colorBtns) {
                 st.enabled = availColors.has(c);
                 if (!st.enabled && st.active) {
@@ -1994,7 +1824,6 @@
                 }
                 st.paint();
             }
-
             for (const [sId, st] of sideBtns) {
                 st.enabled = availSides.has(sId);
                 if (!st.enabled && st.active) {
@@ -2003,19 +1832,16 @@
                 }
                 st.paint();
             }
-
             const sI = Array.from(ints).sort(cmpNumStr);
             const sP = Array.from(pairs).sort(cmpNumStr);
             availNumsOrdered = sI.concat(sP);
             availNumsSet = new Set(availNumsOrdered);
-
             savedFlt.numTokens = availNumsSet.size === 0 ? Array.of() : savedFlt.numTokens.filter((tok) => {
                 if (!tok.v1 && !tok.v2) return true;
                 return tok.hasRange ? isRangeValid(tok.v1, tok.v2) : isSingleNumValid(tok.v1);
             });
             renderNumTokens();
         };
-
         clrBtn.onclick = () => {
             if (searchInp.value) {
                 searchInp.value = '';
@@ -2036,7 +1862,6 @@
             for (const st of sideBtns.values()) st.active = false;
             refreshAvailability();
         };
-
         appBtn.onclick = () => {
             const curPct = fltPctCtrl.getValue();
             savedFlt.pctVal = curPct;
@@ -2052,7 +1877,6 @@
                     matchedNums.add(tok.v1.trim());
                 }
             }
-
             onApply({
                 equips: new Set(savedFlt.equips),
                 nums: matchedNums,
@@ -2063,7 +1887,6 @@
                 pctVal: curPct
             });
         };
-
         tbl.append(thead, tbody);
         refreshAvailability();
         return { el: tbl, refreshAvailability };
@@ -2071,7 +1894,6 @@
     function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery, spoilerState) {
         const selW = mk('div', { position: 'absolute', left: '323px', top: '224px', bottom: '0', width: '286px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
         if (spoilerState && spoilerState.cards) selW.classList.add('is-collapsed');
-
         const mobTitleBar = mk('div', {
             display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
             padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0'
@@ -2082,36 +1904,30 @@
             selW.classList.toggle('is-collapsed', collapsed);
         });
         mobTitleBar.append(mobTitleLbl, spBtn.el);
-
         const hdrBar = mk('div', { width: '284px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
         const hTbl = mk('table', { width: '273px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const hRow = mk('tr');
-
         const thChk = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', verticalAlign: 'middle', boxSizing: 'border-box' });
         const allChk = makeChkBox('Добавить все карточки в PDF', false, (chk) => {
             if (onToggleCard) onToggleCard('__ALL__', chk);
         });
         allChk.disabled = true;
         thChk.appendChild(allChk);
-
         const thCard = mk('th', { width: '171px', background: '#25252e', color: ACCENT, padding: '5px 8px', textAlign: 'left', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Карточка' });
         const thQty = mk('th', { width: '34px', background: '#25252e', color: ACCENT, padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Шт.', title: 'Количество карточек (макс. 99)' });
         const thDel = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' });
         thDel.appendChild(makeTrashBtn('Удалить все сохранённые карточки', () => {
             if (onClearAll) onClearAll();
         }));
-
         hRow.append(thChk, thCard, thQty, thDel);
         hTbl.appendChild(mk('thead')).appendChild(hRow);
         hdrBar.appendChild(hTbl);
-
         const yScroll = mk('div', { width: '284px', flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
         const tbl = mk('table', { width: '273px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const tbody = mk('tbody');
         tbl.appendChild(tbody);
         yScroll.appendChild(tbl);
         selW.append(mobTitleBar, hdrBar, yScroll);
-
         const render = (items) => {
             const frag = document.createDocumentFragment();
             const q = getSearchQuery ? getSearchQuery() : '';
@@ -2127,17 +1943,14 @@
             const inPdfCount = visibleItems.filter((x) => x.inPdf).length;
             allChk.checked = inPdfCount === visibleItems.length;
             allChk.indeterminate = inPdfCount > 0 && inPdfCount < visibleItems.length;
-
             visibleItems.forEach((en, idx) => {
                 const bg = idx % 2 === 0 ? '#121216' : '#17171d';
                 const tr = mk('tr', { background: bg });
                 const tdB = { padding: '4px 4px', borderBottom: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' };
-
                 const tdC = mk('td', { ...tdB, width: '34px' });
                 tdC.appendChild(makeChkBox('Включить карточку в PDF', Boolean(en.inPdf), (chk) => {
                     if (onToggleCard) onToggleCard(en.id, chk);
                 }));
-
                 let baseTitle = String(en.title || '');
                 let sideChar = '';
                 let sideTip = '';
@@ -2150,27 +1963,21 @@
                     sideChar = 'R';
                     sideTip = 'ФИНИШ';
                 }
-
                 const tdName = mk('td', { width: '171px', padding: '4px 6px 4px 8px', borderBottom: '1px solid #333', borderRight: '1px solid #333', color: '#9e9eb3', fontWeight: '700', verticalAlign: 'middle', boxSizing: 'border-box' }, { title: en.title });
                 const cardWrap = mk('div', { display: 'flex', alignItems: 'center', gap: '5px', width: '100%' });
-
                 const nameSpan = mk('span', { flex: '1', minWidth: '0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'left' }, { textContent: baseTitle });
                 cardWrap.appendChild(nameSpan);
-
                 if (sideChar) {
                     const sideSpan = mk('span', { fontSize: '11px', fontWeight: '700', color: '#9e9eb3', flexShrink: '0', userSelect: 'none' }, { textContent: sideChar, title: sideTip });
                     cardWrap.appendChild(sideSpan);
                 }
-
                 const orWrap = mk('span', { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#ccc', flexShrink: '0' }, { title: en.orient === 'v' ? 'Вертикальная карточка' : 'Горизонтальная карточка' });
                 const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
                 s.appendChild(en.orient === 'v' ? svgEl('rect', { x: '6', y: '3', width: '12', height: '18', rx: '2' }) : svgEl('rect', { x: '3', y: '6', width: '18', height: '12', rx: '2' }));
                 orWrap.appendChild(s);
-
                 const boxRef = (en.item && en.item.cardRef && en.item.cardRef.box) || (en.savedCardRef && en.savedCardRef.box) || null;
                 cardWrap.append(orWrap, makePctBadge(en.pct || 100, boxRef));
                 tdName.appendChild(cardWrap);
-
                 const qtyVal = Math.min(99, Math.max(1, Number(en.count) || 1));
                 const tdQty = mk('td', { ...tdB, width: '34px', padding: '2px' }, { title: 'Количество копий (1–99)' });
                 const qtyInp = mk('input', {
@@ -2178,37 +1985,31 @@
                     borderRadius: '4px', color: '#e6e6e6', fontFamily: 'monospace', fontSize: '12px',
                     fontWeight: '700', textAlign: 'center', padding: '0', outline: 'none', boxSizing: 'border-box'
                 }, { type: 'text', inputMode: 'numeric', maxLength: 2, value: String(qtyVal) });
-
                 const commitQty = () => {
                     const digits = qtyInp.value.replace(/[^\d]/g, '');
                     const nextNum = digits === '' ? 1 : Math.max(1, Math.min(99, parseInt(digits, 10)));
                     qtyInp.value = String(nextNum);
                     if (onChangeQty && nextNum !== qtyVal) onChangeQty(en.id, nextNum);
                 };
-
                 qtyInp.onfocus = () => { qtyInp.style.borderColor = ACCENT; qtyInp.select(); };
                 qtyInp.onblur = () => { qtyInp.style.borderColor = '#444'; commitQty(); };
                 qtyInp.oninput = () => { qtyInp.value = qtyInp.value.replace(/[^\d]/g, '').slice(0, 2); };
                 qtyInp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); qtyInp.blur(); } };
                 tdQty.appendChild(qtyInp);
-
                 const tdDel = mk('td', { padding: '4px 2px', borderBottom: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', width: '34px', verticalAlign: 'middle', boxSizing: 'border-box' });
                 tdDel.appendChild(makeTrashBtn('Удалить карточку', () => {
                     if (onDeleteCard) onDeleteCard(en.id);
                 }));
-
                 tr.append(tdC, tdName, tdQty, tdDel);
                 frag.appendChild(tr);
             });
             tbody.replaceChildren(frag);
         };
-
         return { el: selW, render };
     }
     function buildMainView(pd, uiState, activeShop, getSearchQuery) {
         const rows = pd.rows, meta = analyzeMeta(pd);
         const spoilers = uiState.spoilers || (uiState.spoilers = defaultSpoilers());
-
         if (uiState && uiState.flt) {
             uiState.flt._onSearchInput = (rawVal) => {
                 uiState.searchQuery = String(rawVal || '').trim().toLowerCase();
@@ -2217,15 +2018,12 @@
             };
         }
         const cont = mk('div', { position: 'relative', flex: '1', minHeight: '0', overflow: 'hidden' }, { className: 'qr-main-cont' });
-
         const hasOrientCard = (slotObj, orientMode) => {
             if (!slotObj) return false;
             if (orientMode === 'both') return Boolean(slotObj.h || slotObj.v);
             return Boolean(slotObj[orientMode]);
         };
-
         const nextOrientMode = (cur) => (cur === 'both' ? 'h' : (cur === 'h' ? 'v' : 'both'));
-
         const slotKey = (p, side) => `${p.label || ''}__${side}`;
         const st = rows.map((p) => {
             const makeSlotState = (slotObj, side) => {
@@ -2245,10 +2043,8 @@
             };
             return { s: makeSlotState(p.start, 'start'), f: makeSlotState(p.finish, 'finish') };
         });
-
         const allCbs = Array.of();
         let hdrCb = null, hdrPlusBtn = null, selBox = null, hdrOrBtn = null;
-
         const syncH = () => {
             const enList = allCbs.filter((c) => !c.disabled);
             if (!hdrCb) return;
@@ -2263,7 +2059,6 @@
             hdrCb.indeterminate = cnt > 0 && cnt < enList.length;
             if (hdrPlusBtn) hdrPlusBtn.setEnabled(cnt > 0);
         };
-
         const syncHOr = () => {
             if (!hdrOrBtn) return;
             const modes = new Set();
@@ -2275,7 +2070,6 @@
             const mode = modes.size > 1 ? 'mix' : (modes.values().next().value || 'h');
             hdrOrBtn.setMode(mode, true);
         };
-
         const syncSlotControls = (slotSt, slotObj) => {
             if (!slotObj) return;
             const hasOrient = hasOrientCard(slotObj, slotSt.orient);
@@ -2289,18 +2083,15 @@
             }
             if (slotSt.plusBtn) slotSt.plusBtn.setEnabled(hasOrient);
         };
-
         const setInpVal = (inp, v) => {
             if (!inp) return;
             inp.value = String(v);
             inp.style.width = `${Math.max(1, String(v).length)}ch`;
         };
-
         let prevTimer = null;
         if (!uiState.previewDom) {
             const pBox = mk('div', { position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-prev-box' });
             const tBar = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6' });
-
             const titleGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '8px' });
             const titleLbl = mk('span', { color: ACCENT, fontWeight: '700', fontSize: '12px', userSelect: 'none' }, { textContent: 'Предпросмотр' });
             const defaultMode = window.innerWidth <= 900 ? 'canvas' : 'iframe';
@@ -2317,9 +2108,7 @@
             btnModeSwitch.onmouseenter = () => { btnModeSwitch.style.borderColor = ACCENT; btnModeSwitch.style.color = ACCENT; };
             btnModeSwitch.onmouseleave = () => { btnModeSwitch.style.borderColor = '#444'; btnModeSwitch.style.color = '#ccc'; };
             titleGroup.append(titleLbl, btnModeSwitch);
-
             const btnsGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '6px' });
-
             const mkToolBtn = (title, svgNodes, onClick) => {
                 const b = mk('button', { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', padding: '0', background: '#1a1a20', color: '#666', border: '1px solid #2b2b34', borderRadius: '4px', cursor: 'not-allowed', flexShrink: '0' }, { type: 'button', title, disabled: true });
                 const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
@@ -2330,16 +2119,15 @@
                 b.onclick = (e) => { e.stopPropagation(); if (!b.disabled && onClick) onClick(); };
                 return b;
             };
-
-            const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, onModeSwitch: null, onSpoilerToggle: null, dirty: false };
+            const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, onModeSwitch: null, onSpoilerToggle: null, ensurePdf: null, dirty: false };
             btnModeSwitch.onclick = (e) => {
                 e.stopPropagation();
                 state.mode = state.mode === 'iframe' ? 'canvas' : 'iframe';
                 btnModeSwitch.textContent = state.mode === 'iframe' ? 'PDF' : 'Canvas';
                 if (state.onModeSwitch) state.onModeSwitch(state.mode);
             };
-
-            const btnOpen = mkToolBtn('Открыть в новой вкладке', Array.of(svgEl('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }), svgEl('polyline', { points: '15 3 21 3 21 9' }), svgEl('line', { x1: '10', y1: '14', x2: '21', y2: '3' })), () => {
+            const btnOpen = mkToolBtn('Открыть в новой вкладке', Array.of(svgEl('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }), svgEl('polyline', { points: '15 3 21 3 21 9' }), svgEl('line', { x1: '10', y1: '14', x2: '21', y2: '3' })), async () => {
+                if ((!state.url || state.dirty) && state.ensurePdf) await state.ensurePdf();
                 if (!state.url) return;
                 const win = window.open(state.url, '_blank');
                 if (win) {
@@ -2348,12 +2136,12 @@
                     alert('Браузер заблокировал всплывающее окно. Разрешите всплывающие окна для этой страницы.');
                 }
             });
-
             const btnPrint = mkToolBtn('Печать', Array.of(
                 svgEl('polyline', { points: '6 9 6 2 18 2 18 9' }),
                 svgEl('path', { d: 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2' }),
                 svgEl('rect', { x: '6', y: '14', width: '12', height: '8' })
             ), async () => {
+                if ((!state.lastBlob || !state.url || state.dirty) && state.ensurePdf) await state.ensurePdf();
                 if (!state.lastBlob || !state.url) return;
                 if (window.innerWidth > 900) {
                     const pFrame = mk('iframe', { position: 'fixed', width: '0', height: '0', border: '0', opacity: '0', pointerEvents: 'none' }, { src: state.url });
@@ -2370,13 +2158,11 @@
                     document.body.appendChild(pFrame);
                     return;
                 }
-
                 if (!window.pdfjsLib) {
                     const win = window.open(state.url, '_blank');
                     if (win) win.focus();
                     return;
                 }
-
                 if (prevLoader) prevLoader.style.display = 'flex';
                 try {
                     let printHost = document.getElementById('qr-print-host');
@@ -2385,11 +2171,9 @@
                         document.body.appendChild(printHost);
                     }
                     printHost.textContent = '';
-
                     window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
                     const buf = await state.lastBlob.arrayBuffer();
                     const pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
-
                     for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
                         const page = await pdfDoc.getPage(pNum);
                         const vp = page.getViewport({ scale: 2.5 });
@@ -2402,33 +2186,28 @@
                 } finally {
                     if (prevLoader) prevLoader.style.display = 'none';
                 }
-
                 window.print();
             });
-
-            const btnSave = mkToolBtn('Сохранить PDF', Array.of(svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }), svgEl('polyline', { points: '7 10 12 15 17 10' }), svgEl('line', { x1: '12', y1: '15', x2: '12', y2: '3' })), () => {
+            const btnSave = mkToolBtn('Сохранить PDF', Array.of(svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }), svgEl('polyline', { points: '7 10 12 15 17 10' }), svgEl('line', { x1: '12', y1: '15', x2: '12', y2: '3' })), async () => {
+                if ((!state.lastBlob || state.dirty) && state.ensurePdf) await state.ensurePdf();
                 if (!state.lastBlob) return;
                 const dlUrl = URL.createObjectURL(state.lastBlob);
                 const a = mk('a', null, { href: dlUrl, download: state.shop ? `shop_${state.shop}_cards.pdf` : 'qr_cards.pdf' });
                 document.body.appendChild(a); a.click(); a.remove();
                 setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
             });
-
             const prevSpBtn = makeSpoilerBtn(spoilers.preview, (collapsed) => {
                 spoilers.preview = collapsed;
                 pBox.classList.toggle('is-collapsed', collapsed);
                 if (!collapsed && state.onSpoilerToggle) state.onSpoilerToggle();
             });
             if (spoilers.preview) pBox.classList.add('is-collapsed');
-
             btnsGroup.append(btnOpen, btnPrint, btnSave, prevSpBtn.el);
             tBar.append(titleGroup, btnsGroup);
-
             const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }, { className: 'qr-prev-wrap' });
             const pBody = mk('div', { flex: '1', minHeight: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121216', position: 'relative', overflow: 'hidden' }, { className: 'qr-prev-body' });
             const eMsg = mk('div', { color: '#666', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Выберите карточки для предпросмотра PDF' });
             pBody.appendChild(eMsg);
-
             const pLoader = mk('div', {
                 display: 'none', position: 'absolute', inset: '0', background: 'rgba(18, 18, 22, 0.55)',
                 alignItems: 'center', justifyContent: 'center', zIndex: '20', pointerEvents: 'none'
@@ -2438,10 +2217,8 @@
             });
             pSpin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 750, iterations: Infinity });
             pLoader.appendChild(pSpin);
-
             pWrap.append(pBody, pLoader);
             pBox.append(tBar, pWrap);
-
             const setToolsEnabled = (en) => {
                 Array.of(btnOpen, btnPrint, btnSave).forEach((b) => {
                     b.disabled = !en;
@@ -2451,7 +2228,6 @@
                     b.style.cursor = en ? 'pointer' : 'not-allowed';
                 });
             };
-
             uiState.previewDom = { box: pBox, body: pBody, loader: pLoader, emptyMsg: eMsg, state, setToolsEnabled, prevSpBtn };
         }
         const { box: prevBox, body: prevBody, loader: prevLoader, emptyMsg, state: prevState, setToolsEnabled, prevSpBtn } = uiState.previewDom;
@@ -2466,39 +2242,31 @@
             prevState.lastBlob = null;
             setToolsEnabled(false);
         };
-
         let mobileRenderSeq = 0;
         let prevObserver = null;
         const cardSpriteCache = new Map();
-
         const getSpriteKey = (card) => {
             const b = card.item.cardRef.box;
             return `${card.title}||${card.sourceFile}||${card.orient}||${b.x1.toFixed(1)}_${b.y1.toFixed(1)}_${b.x2.toFixed(1)}_${b.y2.toFixed(1)}`;
         };
-
         const prepareCardSprites = async (uniqueCards, seq) => {
             const missing = uniqueCards.filter((c) => !cardSpriteCache.has(getSpriteKey(c)));
             if (!missing.length || !window.pdfjsLib) return;
-
             const batchList = missing.map((c) => Object.assign({}, c, { pct: 100, count: 1 }));
             const batchBlob = buildSelectedPdf(batchList, '');
             if (!batchBlob) return;
-
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
             const buf = await batchBlob.arrayBuffer();
             if (seq !== mobileRenderSeq) return;
-
             const pdfDoc = await window.pdfjsLib.getDocument({
                 data: buf,
                 disableFontFace: false,
                 useSystemFonts: true
             }).promise;
             if (seq !== mobileRenderSeq) return;
-
             const pW = 595, mL = 14, mT = 14, mB = 14;
             const placements = Array.of();
             let pageIdx = 1, cx = mL, cTop = mT, rMax = 0;
-
             for (const c of batchList) {
                 const ref = c.item.cardRef;
                 const oW = Math.max(1, ref.box.x2 - ref.box.x1);
@@ -2513,7 +2281,6 @@
                 cx += oW;
                 rMax = Math.max(rMax, oH);
             }
-
             const renderScale = window.innerWidth <= 900 ? 1.65 : 2.2;
             const maxPage = Math.min(pageIdx, pdfDoc.numPages);
             for (let pNum = 1; pNum <= maxPage; pNum++) {
@@ -2525,14 +2292,12 @@
                 pageCv.height = Math.round(vp.height);
                 await page.render({ canvasContext: pageCv.getContext('2d'), viewport: vp }).promise;
                 if (seq !== mobileRenderSeq) return;
-
                 for (const pl of placements) {
                     if (pl.pageIdx !== pNum) continue;
                     const sx = Math.max(0, Math.floor(pl.x * renderScale));
                     const sy = Math.max(0, Math.floor(pl.y * renderScale));
                     const sw = Math.min(pageCv.width - sx, Math.ceil(pl.w * renderScale));
                     const sh = Math.min(pageCv.height - sy, Math.ceil(pl.h * renderScale));
-
                     const sprite = document.createElement('canvas');
                     sprite.width = Math.max(1, sw);
                     sprite.height = Math.max(1, sh);
@@ -2547,25 +2312,21 @@
                 prevObserver.disconnect();
                 prevObserver = null;
             }
-
             const valid = Array.of();
             for (const c of activeCards) {
                 if (!c || !c.item || !c.item.cardRef) continue;
                 const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
                 for (let k = 0; k < qty; k++) valid.push(c);
             }
-
             const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
             const pages = Array.of(Array.of());
             let cx = mL, cTop = mT, rMax = 0;
-
             for (const en of valid) {
                 const ref = en.item.cardRef;
                 const oW = Math.max(1, ref.box.x2 - ref.box.x1);
                 const oH = Math.max(1, ref.box.y2 - ref.box.y1);
                 const sc = (en.pct || 100) / 100;
                 const sW = oW * sc, sH = oH * sc;
-
                 if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
                     cx = mL; cTop += rMax; rMax = 0;
                 }
@@ -2576,14 +2337,12 @@
                 cx += sW;
                 rMax = Math.max(rMax, sH);
             }
-
             const isMobile = window.innerWidth <= 900;
             const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75);
             const rawW = (container.clientWidth || (isMobile ? 320 : 520)) - 24;
             const targetW = Math.max(240, rawW);
             const estH = Math.round(targetW * (pH / pW));
             const scale = targetW / pW;
-
             let shell = container.firstElementChild;
             if (!shell || !shell.classList.contains('qr-prev-shell')) {
                 container.textContent = '';
@@ -2591,30 +2350,25 @@
                     width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
                     background: '#18181f', overflow: 'hidden'
                 }, { className: 'qr-prev-shell' });
-
                 const stickyBar = mk('div', {
                     fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace',
                     textAlign: 'center', padding: '5px 8px', background: '#18181f',
                     borderBottom: '1px solid #2b2b34', flexShrink: '0', userSelect: 'none'
                 }, { className: 'qr-prev-sticky-lbl' });
-
                 const wrap = mk('div', {
                     width: '100%', flex: '1', minHeight: '0', overflowY: 'auto', padding: '10px 8px',
                     display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px',
                     boxSizing: 'border-box', background: '#18181f'
                 }, { className: 'qr-mob-prev-wrap' });
-
                 shell.append(stickyBar, wrap);
                 container.appendChild(shell);
             }
-
             const stickyBar = shell.children[0];
             const wrap = shell.children[1];
 
             while (wrap.children.length > pages.length) {
                 wrap.lastChild.remove();
             }
-
             const canvases = Array.of();
             for (let pIdx = 0; pIdx < pages.length; pIdx++) {
                 let cv = wrap.children[pIdx];
@@ -2633,7 +2387,6 @@
                 cv.dataset.pageIdx = String(pIdx);
                 canvases.push(cv);
             }
-
             const updateActivePageLabel = () => {
                 if (!canvases.length) return;
                 const midY = wrap.scrollTop + wrap.clientHeight * 0.45;
@@ -2645,7 +2398,6 @@
                 }
                 stickyBar.textContent = `Лист ${activeIdx + 1} из ${pages.length}`;
             };
-
             let scrollRaf = 0;
             wrap.onscroll = () => {
                 if (scrollRaf) return;
@@ -2655,37 +2407,30 @@
                 });
             };
             updateActivePageLabel();
-
             const renderedPages = new Set();
             const drawSheetsBatch = async (indices) => {
                 const toRender = indices.filter((idx) => idx >= 0 && idx < pages.length && !renderedPages.has(idx));
                 if (!toRender.length) return;
-
                 const neededMap = new Map();
                 for (const idx of toRender) {
                     for (const it of pages[idx]) {
                         neededMap.set(getSpriteKey(it.en), it.en);
                     }
                 }
-
                 await prepareCardSprites(Array.from(neededMap.values()), seq);
                 if (seq !== mobileRenderSeq) return;
-
                 for (const idx of toRender) {
                     if (renderedPages.has(idx)) continue;
                     renderedPages.add(idx);
-
                     const cv = canvases[idx];
                     const pItems = pages[idx];
                     const offCv = document.createElement('canvas');
                     offCv.width = Math.round(pW * scale * dpr);
                     offCv.height = Math.round(pH * scale * dpr);
-
                     const ctx = offCv.getContext('2d');
                     ctx.scale(scale * dpr, scale * dpr);
                     ctx.fillStyle = '#fff';
                     ctx.fillRect(0, 0, pW, pH);
-
                     for (const it of pItems) {
                         const sprite = cardSpriteCache.get(getSpriteKey(it.en));
                         if (sprite) {
@@ -2695,7 +2440,6 @@
                         ctx.lineWidth = 0.75;
                         ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
-
                     cv.style.width = `${Math.round(targetW)}px`;
                     cv.style.height = `${estH}px`;
                     cv.width = offCv.width;
@@ -2704,7 +2448,6 @@
                     cv.dataset.hasFrame = '1';
                 }
             };
-
             const viewTop = wrap.scrollTop;
             const viewBottom = viewTop + (wrap.clientHeight || estH);
             const visibleIndices = canvases
@@ -2714,14 +2457,11 @@
                     return bot >= viewTop - 200 && top <= viewBottom + 200;
                 })
                 .map((cv) => parseInt(cv.dataset.pageIdx, 10));
-
             const initialIndices = visibleIndices.length ? visibleIndices : (canvases.length ? [0] : Array.of());
             await drawSheetsBatch(initialIndices);
-
             if (seq === mobileRenderSeq && loaderEl) {
                 loaderEl.style.display = 'none';
             }
-
             prevObserver = new IntersectionObserver((entries) => {
                 const incoming = Array.of();
                 for (const entry of entries) {
@@ -2732,12 +2472,10 @@
                 }
                 if (incoming.length) drawSheetsBatch(incoming);
             }, { root: wrap, rootMargin: '400px 0px' });
-
             for (const cv of canvases) {
                 prevObserver.observe(cv);
             }
         };
-
         prevState.onModeSwitch = () => {
             if (!uiState) return;
             uiState.savedCards.forEach((c) => { c.inPdf = false; });
@@ -2749,14 +2487,12 @@
             mountEmptyPreview();
             refreshSavedCardsUi(false);
         };
-
         const renderIframePreview = (nextUrl, pagesCount, container, loaderEl) => {
             container.textContent = '';
             const shell = mk('div', {
                 width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
                 background: '#18181f', overflow: 'hidden'
             }, { className: 'qr-prev-shell' });
-
             const stickyBar = mk('div', {
                 fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace',
                 textAlign: 'center', padding: '5px 8px', background: '#18181f',
@@ -2765,25 +2501,100 @@
                 className: 'qr-prev-sticky-lbl',
                 textContent: `Лист 1 из ${pagesCount}`
             });
-
             const frame = mk('iframe', {
                 width: '100%', flex: '1', minHeight: '0', border: 'none',
                 background: '#1e1e24', display: 'block'
             }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
-
             frame.onload = () => {
                 if (loaderEl) loaderEl.style.display = 'none';
             };
-
             shell.append(stickyBar, frame);
             container.appendChild(shell);
             if (loaderEl) loaderEl.style.display = 'none';
         };
-
         const matchesSearch = (label) => {
             const q = getSearchQuery ? getSearchQuery() : '';
             if (!q) return true;
             return String(label || '').toLowerCase().includes(q);
+        };
+        const buildPdfBlobForActive = async (activeForPdf) => {
+            for (const c of activeForPdf) {
+                if (c.sourceFile) {
+                    const freshList = await ensurePageCacheForFile(c.sourceFile);
+                    const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
+                    const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
+                    let match = null;
+                    if (c.savedCardRef && c.savedCardRef.box) {
+                        const b = c.savedCardRef.box;
+                        match = freshList.find((r) =>
+                            r.cardRef &&
+                            r.orient === c.orient &&
+                            (r.label === targetLbl || r.label === baseLbl) &&
+                            Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
+                            Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
+                            Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
+                            Math.abs(r.cardRef.box.y2 - b.y2) < 2
+                        );
+                    }
+                    if (!match) {
+                        match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
+                    }
+                    if (match) c.item = { cardRef: match.cardRef };
+                }
+            }
+            const blob = buildSelectedPdf(activeForPdf, '');
+            if (!blob) return null;
+            if (uiState && uiState.currentPdfUrl) URL.revokeObjectURL(uiState.currentPdfUrl);
+            const nextUrl = URL.createObjectURL(blob);
+            if (uiState) uiState.currentPdfUrl = nextUrl;
+            prevState.url = nextUrl;
+            prevState.lastBlob = blob;
+            return { blob, nextUrl };
+        };
+        prevState.ensurePdf = async () => {
+            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
+            if (!activeForPdf.length) return null;
+            return await buildPdfBlobForActive(activeForPdf);
+        };
+        const buildPdfBlobForActive = async (activeForPdf) => {
+            for (const c of activeForPdf) {
+                if (c.sourceFile) {
+                    const freshList = await ensurePageCacheForFile(c.sourceFile);
+                    const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
+                    const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
+                    let match = null;
+                    if (c.savedCardRef && c.savedCardRef.box) {
+                        const b = c.savedCardRef.box;
+                        match = freshList.find((r) =>
+                            r.cardRef &&
+                            r.orient === c.orient &&
+                            (r.label === targetLbl || r.label === baseLbl) &&
+                            Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
+                            Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
+                            Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
+                            Math.abs(r.cardRef.box.y2 - b.y2) < 2
+                        );
+                    }
+                    if (!match) {
+                        match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
+                    }
+                    if (match) c.item = { cardRef: match.cardRef };
+                }
+            }
+            const blob = buildSelectedPdf(activeForPdf, '');
+            if (!blob) return null;
+            if (uiState && uiState.currentPdfUrl) URL.revokeObjectURL(uiState.currentPdfUrl);
+            const nextUrl = URL.createObjectURL(blob);
+            if (uiState) uiState.currentPdfUrl = nextUrl;
+            prevState.url = nextUrl;
+            prevState.lastBlob = blob;
+            return { blob, nextUrl };
+        };
+
+        prevState.ensurePdf = async () => {
+            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
+            if (!activeForPdf.length) return null;
+            return await buildPdfBlobForActive(activeForPdf);
         };
 
         const updatePreview = async () => {
@@ -2798,6 +2609,7 @@
                 mountEmptyPreview();
                 return;
             }
+            setToolsEnabled(true);
             if (window.innerWidth <= 900 && spoilers.preview) {
                 prevState.dirty = true;
                 return;
@@ -2805,43 +2617,12 @@
             prevState.dirty = false;
             if (prevLoader) prevLoader.style.display = 'flex';
             prevTimer = setTimeout(async () => {
-                for (const c of activeForPdf) {
-                    if (c.sourceFile) {
-                        const freshList = await ensurePageCacheForFile(c.sourceFile);
-                        const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
-                        const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
-                        let match = null;
-                        if (c.savedCardRef && c.savedCardRef.box) {
-                            const b = c.savedCardRef.box;
-                            match = freshList.find((r) =>
-                                r.cardRef &&
-                                r.orient === c.orient &&
-                                (r.label === targetLbl || r.label === baseLbl) &&
-                                Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
-                                Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
-                                Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
-                                Math.abs(r.cardRef.box.y2 - b.y2) < 2
-                            );
-                        }
-                        if (!match) {
-                            match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
-                        }
-                        if (match) c.item = { cardRef: match.cardRef };
-                    }
-                }
-                const blob = buildSelectedPdf(activeForPdf, '');
-                if (!blob) {
+                const built = await buildPdfBlobForActive(activeForPdf);
+                if (!built) {
                     mountEmptyPreview();
                     return;
                 }
-                if (uiState && uiState.currentPdfUrl) URL.revokeObjectURL(uiState.currentPdfUrl);
-                const nextUrl = URL.createObjectURL(blob);
-                if (uiState) uiState.currentPdfUrl = nextUrl;
-
-                prevState.url = nextUrl;
-                prevState.lastBlob = blob;
-                setToolsEnabled(true);
-
+                const { blob, nextUrl } = built;
                 if (prevState.mode === 'iframe') {
                     let totalPages = 1;
                     try {
@@ -2859,14 +2640,12 @@
         prevState.onSpoilerToggle = () => {
             if (prevState.dirty) updatePreview();
         };
-
         const refreshSavedCardsUi = (shouldUpdatePdf = false) => {
             if (!uiState) return;
             uiState.savedCards.sort(cmpSavedCards);
             if (selBox) selBox.render(uiState.savedCards);
             if (shouldUpdatePdf) updatePreview();
         };
-
         const addSlotCardsToSaved = (slotsList, ignoreCheck = false) => {
             if (!uiState || !activeShop) return;
             let changed = false, needPdfRefresh = false;
@@ -2910,9 +2689,7 @@
                 refreshSavedCardsUi(needPdfRefresh);
             }
         };
-
         let fltCtrl = null;
-
         const updUi = (recalcFilters = false) => {
             rows.forEach((p, i) => {
                 const rowSt = st.at(i);
@@ -2923,36 +2700,30 @@
             syncHOr();
             if (recalcFilters && fltCtrl) fltCtrl.refreshAvailability();
         };
-
         const onApply = (flt) => {
             rows.forEach((p, i) => {
                 const pr = meta.parsedRows.at(i), rSt = st.at(i);
                 if (flt.equips.size && !flt.equips.has(pr.equip)) return;
                 if (flt.hasNumFilter && (!pr.num || !flt.nums.has(pr.num))) return;
                 if (flt.colors.size && (!pr.color || !flt.colors.has(pr.color))) return;
-
                 const applySlot = (slotObj, slotSt, sideKey) => {
                     if (!slotObj) return;
                     if (flt.sides.size && (!slotObj.hasSide || !flt.sides.has(sideKey))) return;
                     const targetOrient = flt.orientMode || 'both';
                     if (!hasOrientCard(slotObj, targetOrient)) return;
-
                     slotSt.orient = targetOrient;
                     const targetPct = flt.pctVal || 100;
                     slotSt.vPct = targetPct;
                     slotSt.hPct = targetPct;
                     setInpVal(slotSt.pctInp, targetPct);
-
                     slotSt.checked = true;
                     if (slotSt.cb) { slotSt.cb.disabled = false; slotSt.cb.checked = true; }
                 };
-
                 applySlot(p.start, rSt.s, 'start');
                 applySlot(p.finish, rSt.f, 'finish');
             });
             updUi(true);
         };
-
         const getRowOrientState = (idx) => {
             const p = rows.at(idx), rSt = st.at(idx);
             return {
@@ -2960,12 +2731,10 @@
                 f: hasOrientCard(p.finish, rSt.f.orient)
             };
         };
-
         const fltBox = mk('div', { position: 'absolute', left: '0', top: '0', width: '609px', height: '212px', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-flt-box' });
         if (spoilers.filters) fltBox.classList.add('is-collapsed');
         fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null, spoilers);
         fltBox.appendChild(fltCtrl.el);
-
         selBox = createSelectedBox(
             (cardId, checked) => {
                 if (!uiState) return;
@@ -3013,10 +2782,8 @@
             getSearchQuery,
             spoilers
         );
-
         const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '311px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
         if (spoilers.main) outerBox.classList.add('is-collapsed');
-
         const mobMainBar = mk('div', {
             display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
             padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0'
@@ -3027,9 +2794,7 @@
             outerBox.classList.toggle('is-collapsed', collapsed);
         });
         mobMainBar.append(mobMainLbl, mainSpBtn.el);
-
         const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' }, { className: 'qr-main-xscroll' });
-
         const hdrBar = mk('div', { width: '309px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
         const hTbl = mk('table', { width: '298px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const cols = Array.of(
@@ -3038,7 +2803,6 @@
             { or: 1, w: '34px' }, { pct: 1, w: '44px', title: 'Размер' },
             { chk: 1, w: '34px' }, { plus: 1, w: '34px' }
         );
-
         const hRow = mk('tr');
         cols.forEach((c, idx) => {
             const thS = { background: '#25252e', color: ACCENT, padding: '5px 2px', textAlign: (c.cp || c.chk || c.or || c.pct || c.plus || c.side) ? 'center' : 'left', borderRight: c.d ? '2px solid #444' : (idx !== cols.length - 1 ? '1px solid #333' : 'none'), whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' };
@@ -3046,7 +2810,6 @@
             if (c.l === 'Ячейка') thS.padding = '5px 6px';
             if (c.pct) thS.padding = '4px 2px';
             const th = mk('th', thS, c.title ? { title: c.title } : null);
-
             if (c.or) {
                 hdrOrBtn = makeOrientSwitch('Переключить ориентацию для всех строк (обе / горизонтальная / вертикальная)', 'h', rows.length > 0, (curMode) => {
                     const targetOrient = curMode === 'mix' ? 'both' : nextOrientMode(curMode);
@@ -3108,11 +2871,9 @@
         });
         hTbl.appendChild(mk('thead')).appendChild(hRow);
         hdrBar.appendChild(hTbl);
-
         const yScroll = mk('div', { width: '309px', flex: '1', minHeight: '0', overflowY: rows.length ? 'auto' : 'hidden', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
         const tbl = mk('table', { width: '298px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const tbody = mk('tbody');
-
         const fillSlotCells = (tr, p, slotObj, slotSt, title, sideTag, isBottomRow) => {
             const bBot = isBottomRow ? '1px solid #333' : '1px solid #22222b';
             const tdSide = mk('td', { width: '18px', padding: '2px 0', borderBottom: bBot, borderLeft: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box', background: 'transparent' });
@@ -3121,26 +2882,22 @@
                 tdSide.title = sideTag;
                 tdSide.appendChild(vLbl);
             }
-
             const tdB = { padding: '4px 4px', borderBottom: bBot, borderRight: '1px solid #333', textAlign: 'center', boxSizing: 'border-box' };
             const tdI = mk('td', { ...tdB, width: '38px' });
             const tdOr = mk('td', { ...tdB, width: '34px' });
             const tdPct = mk('td', { ...tdB, width: '44px' }), tdChk = mk('td', { ...tdB, width: '34px' });
             const tdPlus = mk('td', { ...tdB, width: '34px', borderRight: '1px solid #333' });
-
             if (slotObj) {
                 const preview = slotObj.v || slotObj.h;
                 if (preview && preview.img) {
                     tdI.appendChild(makeQrBtn('Посмотреть QR-код', () => showZoom(preview.img, slotObj.code, title)));
                 }
-
                 const orBtn = makeOrientSwitch('Переключить ориентацию (обе / горизонтальная / вертикальная)', slotSt.orient, true, () => {
                     slotSt.orient = nextOrientMode(slotSt.orient);
                     updUi(true);
                 });
                 slotSt.orBtn = orBtn;
                 tdOr.appendChild(orBtn.el);
-
                 const pctCtrl = makePctInput(slotSt.vPct, 'Размер карточки (50–100%)', (v) => {
                     slotSt.vPct = v;
                     slotSt.hPct = v;
@@ -3148,12 +2905,10 @@
                 });
                 slotSt.pctInp = pctCtrl.input;
                 tdPct.appendChild(pctCtrl.el);
-
                 const cb = makeChkBox('Выбрать карточку', slotSt.checked, (chk) => { slotSt.checked = chk; updUi(); });
                 slotSt.cb = cb;
                 allCbs.push(cb);
                 tdChk.appendChild(cb);
-
                 const hasOrient = hasOrientCard(slotObj, slotSt.orient);
                 const pBtn = makePlusBtn('Сохранить карточку (можно нажимать повторно для копий)', hasOrient, () => {
                     addSlotCardsToSaved(Array.of({ p, slotObj, slotSt }), true);
@@ -3163,7 +2918,6 @@
             }
             tr.append(tdSide, tdI, tdOr, tdPct, tdChk, tdPlus);
         };
-
         const renderMainRows = () => {
             const frag = document.createDocumentFragment();
             allCbs.length = 0;
@@ -3177,7 +2931,6 @@
                 if (p.start) slotsToRender.push({ obj: p.start, st: st.at(i).s, title: hasPair ? `${b} (старт)` : b, tag: (hasPair || p.start.hasSide) ? 'СТАРТ' : '' });
                 if (p.finish) slotsToRender.push({ obj: p.finish, st: st.at(i).f, title: `${b} (финиш)`, tag: 'ФИНИШ' });
                 if (!slotsToRender.length) slotsToRender.push({ obj: null, st: st.at(i).s, title: b, tag: '' });
-
                 const span = slotsToRender.length;
                 slotsToRender.forEach((item, sIdx) => {
                     const tr = mk('tr', { background: bg });
@@ -3194,12 +2947,9 @@
             updUi(false);
         };
         renderMainRows();
-
         tbl.appendChild(tbody); yScroll.appendChild(tbl);
         xScroll.append(hdrBar, yScroll); outerBox.append(mobMainBar, xScroll);
-
         cont.append(fltBox, outerBox, selBox.el);
-
         updUi(true);
         refreshSavedCardsUi(false);
         return {
@@ -3208,7 +2958,6 @@
         };
     }
     const fileVectorsCache = new Map();
-
     const ensurePageCacheForFile = async (name) => {
         if (fileVectorsCache.has(name)) return fileVectorsCache.get(name);
         let buf = null;
@@ -3228,7 +2977,6 @@
         }
         return freshRows;
     };
-
     const loadAndParseByName = async (name) => {
         if (parsedCache.has(name) && parsedCache.get(name).length > 0) return parsedCache.get(name);
         const dbRows = await getParsedDb(name);
@@ -3255,18 +3003,15 @@
         }
         return rows;
     };
-
     const getShopId = (fileName) => {
         const m = String(fileName || '').trim().match(/(\d+)/);
         return m ? m[1] : '';
     };
-
     const getAllAvailablePdfNames = async () => {
         const dbNames = await getPdfNames();
         const set = new Set([...dbNames, ...Array.from(memStore.keys())]);
         return Array.from(set).sort(cmpFileNames);
     };
-
     const initApp = async () => {
         document.body.style.margin = '0';
         document.body.style.background = '#121216';
@@ -3304,7 +3049,6 @@
             input[type="checkbox"]:indeterminate::after {
                 content: ''; width: 10px; height: 2px; background: #fff;
             }
-
             #qr-print-host {
                 display: none;
             }
@@ -3339,7 +3083,6 @@
                     break-after: auto !important;
                 }
             }
-
             @media (max-width: 900px) {
                 body {
                     height: auto !important;
@@ -3485,19 +3228,15 @@
             }
         `;
         document.head.appendChild(uiStyle);
-
-
         const outerFrame = mk('div', {
             width: '100%', height: '100%', background: '#891d5c', border: `1px solid ${ACCENT}`,
             borderRadius: '12px', padding: '12px', boxSizing: 'border-box',
             display: 'flex', flexDirection: 'column', gap: '10px', overflow: 'hidden'
         }, { className: 'qr-outer-frame' });
-
         const topBar = mk('div', {
             background: '#16161c', border: '1px solid #333', borderRadius: '8px',
             padding: '6px 10px', display: 'flex', alignItems: 'center', gap: '10px', flexShrink: '0'
         }, { className: 'qr-top-bar' });
-
         const makeTopBtn = (text, isAccent, onClick) => {
             const b = mk('button', {
                 background: isAccent ? ACCENT : '#25252e',
@@ -3509,11 +3248,9 @@
             b.onclick = onClick;
             return b;
         };
-
         let activeShop = '';
         let selectedFiles = Array.of();
         let currentPaired = { hasDir: false, rows: Array.of() };
-
         const shopWrap = mk('div', { position: 'relative' });
         const shopBtn = mk('button', {
             width: '172px', background: '#121216', color: ACCENT, border: '1px solid #444',
@@ -3526,7 +3263,6 @@
             border: `1px solid ${ACCENT}`, borderRadius: '6px', zIndex: '1000', padding: '4px', boxSizing: 'border-box'
         });
         shopWrap.append(shopBtn, shopMenu);
-
         const pdfWrap = mk('div', { position: 'relative' });
         const pdfBtn = mk('button', {
             background: '#121216', color: ACCENT, border: '1px solid #444',
@@ -3538,7 +3274,6 @@
             background: '#1e1e26', border: `1px solid ${ACCENT}`, borderRadius: '6px', zIndex: '1000', padding: '4px', scrollbarGutter: 'stable'
         }, { className: 'qr-pdf-menu' });
         pdfWrap.append(pdfBtn, pdfMenu);
-
         const csvBtn = makeTopBtn('Скачать CSV', true, () => {
             if (!currentPaired.rows.length) return;
             const lines = Array.of();
@@ -3564,14 +3299,11 @@
         csvBtn.style.color = '#666';
         csvBtn.style.border = '1px solid #444';
         csvBtn.style.cursor = 'not-allowed';
-
         shopUiState.searchQuery = '';
         const getSearchQuery = () => shopUiState.searchQuery || '';
-
         const workspace = mk('div', { position: 'relative', flex: '1', minHeight: '0', display: 'flex', gap: '12px', overflow: 'hidden' }, { className: 'qr-workspace' });
         const leftHost = mk('div', { width: '609px', flexShrink: '0', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-left-host' });
         const rightHost = mk('div', { flex: '1', minWidth: '280px', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-right-host' });
-
         const loaderOv = mk('div', {
             display: 'none', position: 'absolute', inset: '0', background: 'rgba(18, 18, 22, 0.82)',
             alignItems: 'center', justifyContent: 'center', zIndex: '500', flexDirection: 'column', gap: '12px', borderRadius: '8px'
@@ -3582,9 +3314,7 @@
         spinner.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 800, iterations: Infinity });
         const loaderTxt = mk('div', { color: ACCENT, fontSize: '13px', fontWeight: '700' }, { textContent: 'Загрузка и распознавание QR-кодов...' });
         loaderOv.append(spinner, loaderTxt);
-
         workspace.append(leftHost, rightHost, loaderOv);
-
         const updateHeaderLabels = () => {
             shopBtn.textContent = '';
             const lblWrap = mk('span', { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });
@@ -3603,7 +3333,6 @@
             csvBtn.style.border = hasRows ? 'none' : '1px solid #444';
             csvBtn.style.cursor = hasRows ? 'pointer' : 'not-allowed';
         };
-
         const renderWorkspace = async () => {
             updateHeaderLabels();
             if (selectedFiles.length) {
@@ -3618,7 +3347,6 @@
                 }
                 currentPaired = pairRows(rawCombined);
                 updateHeaderLabels();
-
                 const view = buildMainView(currentPaired, shopUiState, activeShop, getSearchQuery);
                 leftHost.textContent = '';
                 leftHost.appendChild(view.leftEl);
@@ -3641,7 +3369,6 @@
             loaderOv.style.display = 'flex';
             statusLbl.textContent = `Загрузка магазина ${shopId}...`;
             await new Promise((r) => setTimeout(r, 30));
-
             try {
                 if (shopUiState.currentPdfUrl) {
                     URL.revokeObjectURL(shopUiState.currentPdfUrl);
@@ -3666,10 +3393,8 @@
                     shopUiState.previewDom.state.dirty = false;
                     shopUiState.previewDom.setToolsEnabled(false);
                 }
-
                 const allNames = await getAllAvailablePdfNames();
                 selectedFiles = shopId ? allNames.filter((n) => getShopId(n) === shopId) : Array.of();
-
                 let sPages = 0, sTxt = 0, sPath = 0, sImg = 0;
                 for (const fn of selectedFiles) {
                     const rec = await getPdfByName(fn);
@@ -3683,7 +3408,6 @@
                         sImg += part._dbg.imgs;
                     }
                 }
-
                 await renderWorkspace();
                 statusLbl.textContent = `Ф:${selectedFiles.length} Стр:${sPages} Т:${sTxt} К:${sPath} И:${sImg} Строк:${currentPaired.rows.length}`;
             } catch (err) {
@@ -3693,7 +3417,6 @@
                 loaderOv.style.display = 'none';
             }
         };
-
         const rebuildShopMenu = async () => {
             shopMenu.textContent = '';
             const allNames = await getAllAvailablePdfNames();
@@ -3734,7 +3457,6 @@
                 const row = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '4px 8px', borderRadius: '4px' });
                 const nameSpan = mk('span', { flex: '1', fontSize: '12px', color: selectedFiles.includes(fn) ? ACCENT : '#e6e6e6', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, { textContent: fn, title: fn });
                 row.appendChild(nameSpan);
-
                 row.appendChild(makeTrashBtn('Удалить файл из памяти', async () => {
                     await delPdf(fn);
                     selectedFiles = selectedFiles.filter((x) => x !== fn);
@@ -3744,7 +3466,6 @@
                 pdfMenu.appendChild(row);
             }
         };
-
         shopBtn.onclick = async (e) => {
             e.stopPropagation();
             pdfMenuOpen = false; pdfMenu.style.display = 'none';
@@ -3752,7 +3473,6 @@
             if (shopMenuOpen) await rebuildShopMenu();
             shopMenu.style.display = shopMenuOpen ? 'block' : 'none';
         };
-
         pdfBtn.onclick = async (e) => {
             e.stopPropagation();
             shopMenuOpen = false; shopMenu.style.display = 'none';
@@ -3760,12 +3480,10 @@
             if (pdfMenuOpen) await rebuildPdfMenu();
             pdfMenu.style.display = pdfMenuOpen ? 'block' : 'none';
         };
-
         document.addEventListener('click', (e) => {
             if (!shopWrap.contains(e.target)) { shopMenuOpen = false; shopMenu.style.display = 'none'; }
             if (!pdfWrap.contains(e.target)) { pdfMenuOpen = false; pdfMenu.style.display = 'none'; }
         });
-
         const addPdfBtn = makeTopBtn('Добавить файлы', true, async () => {
             try {
                 const picked = await pickFiles('.pdf', true);
@@ -3783,18 +3501,15 @@
                 }
             } catch (e) {}
         });
-
         const statusLbl = mk('div', { marginLeft: 'auto', fontSize: '11px', fontFamily: 'monospace', color: '#9e9eb3', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, { className: 'qr-status-lbl', textContent: '' });
         topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, statusLbl);
         outerFrame.append(topBar, workspace);
         document.body.appendChild(outerFrame);
-
         const savedKeys = await getPdfNames();
         for (const k of savedKeys) {
             const rec = await getPdfByName(k);
             if (rec && rec.buf) memStore.set(k, rec);
         }
-
         let lastShop = '';
         try { lastShop = localStorage.getItem(LAST_SHOP_KEY) || ''; } catch (e) {}
         const availableShops = new Set(savedKeys.map(getShopId).filter(Boolean));
@@ -3804,7 +3519,6 @@
             await renderWorkspace();
         }
     };
-
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').then((reg) => {
             reg.update();
@@ -3817,7 +3531,6 @@
             }
         });
     }
-
     initApp();
 })();
 </script>
