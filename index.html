@@ -146,7 +146,8 @@
             sourceFile: c.sourceFile || '',
             savedCardRef: c.item && c.item.cardRef ? {
                 pageId: c.item.cardRef.pageId,
-                box: c.item.cardRef.box
+                box: c.item.cardRef.box,
+                pageH: c.item.cardRef.pageH
             } : (c.savedCardRef || null)
         }));
         memCardsStore.set(shopId, clean);
@@ -2803,7 +2804,7 @@
                             inPdf: false,
                             item: cardItem,
                             sourceFile: cardItem.sourceFile || '',
-                            savedCardRef: cardItem.cardRef ? { pageId: cardItem.cardRef.pageId, box: cardItem.cardRef.box } : null,
+                            savedCardRef: cardItem.cardRef ? { pageId: cardItem.cardRef.pageId, box: cardItem.cardRef.box, pageH: cardItem.cardRef.pageH } : null,
                             previewCanvas: null
                         };
                         if (cardSpriteCache.has(getCardSpriteKey(newEntry))) {
