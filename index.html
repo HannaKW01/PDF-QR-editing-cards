@@ -958,6 +958,7 @@
             for (const a of u8Parts) { mergedStream.set(a, off); off += a.length; }
             const pageId = pageSeq++;
             pageCache.set(pageId, {
+                sourceFile: fileName,
                 pageNum: pageIdxInFile,
                 streamBytes: mergedStream,
                 resBody: pObj.resBody,
@@ -2375,7 +2376,9 @@
         let prevObserver = null;
         const hydrateCardItemRef = async (c) => {
             if (!c) return false;
-            if (c.item && c.item.cardRef && pageCache.has(c.item.cardRef.pageId) && (!c.sourceFile || !c.item.sourceFile || c.item.sourceFile === c.sourceFile)) return true;
+            const curRef = c.item && c.item.cardRef;
+            const cachedPage = curRef ? pageCache.get(curRef.pageId) : null;
+            if (cachedPage && c.sourceFile && cachedPage.sourceFile === c.sourceFile) return true;
             const filesToSearch = c.sourceFile ? Array.of(c.sourceFile) : Array.from(memStore.keys());
             const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
             const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
