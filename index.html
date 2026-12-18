@@ -2653,8 +2653,8 @@
             });
             const frame = mk('iframe', {
                 width: '100%', flex: '1', minHeight: '0', border: 'none',
-                background: '#1e1e24', display: 'block'
-            }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
+                background: '#1e1e24', display: 'block', willChange: 'transform'
+            }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=FitH` });
             frame.onload = () => {
                 if (loaderEl) loaderEl.style.display = 'none';
             };
@@ -2723,7 +2723,7 @@
                 } else {
                     await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
                 }
-            }, 15);
+            }, 120);
         };
         prevState.onSpoilerToggle = () => {
             if (prevState.dirty) updatePreview();
