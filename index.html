@@ -26,6 +26,7 @@
     const STORE_NAME = 'pdfs';
     const CARDS_STORE = 'shop_cards';
     const PARSED_STORE = 'parsed_cache';
+    const PARSER_VER = 4;
     const LAST_SHOP_KEY = 'editing_cards_last_shop';
     const memStore = new Map();
     const memCardsStore = new Map();
@@ -33,6 +34,7 @@
     let shopMenuOpen = false;
     const parsedCache = new Map();
     const cardSpriteCache = new Map();
+    const sourcePdfDocCache = new Map();
     const getCardSpriteKey = (card) => {
         const ref = (card.item && card.item.cardRef) || card.savedCardRef;
         if (!ref || !ref.box) return `${card.title}||${card.sourceFile || ''}||${card.orient}||${card.pct || 100}`;
@@ -109,13 +111,13 @@
             sourceFile: r.sourceFile || name
         }));
         try {
-            await dbOp(PARSED_STORE, 'readwrite', (st) => st.put({ name, rows: cleanRows, dbg: rows._dbg || null }));
+            await dbOp(PARSED_STORE, 'readwrite', (st) => st.put({ name, ver: PARSER_VER, rows: cleanRows, dbg: rows._dbg || null }));
         } catch (e) {}
     };
     const getParsedDb = async (name) => {
         try {
             const rec = await dbOp(PARSED_STORE, 'readonly', (st) => st.get(name));
-            if (rec && Array.isArray(rec.rows)) {
+            if (rec && rec.ver === PARSER_VER && Array.isArray(rec.rows)) {
                 const out = rec.rows;
                 if (rec.dbg) out._dbg = rec.dbg;
                 return out;
@@ -917,7 +919,6 @@
             }
             if (!fullStream) continue;
             const xobjImages = new Map();
-            const extraResList = Array.of();
             const xoPos = pObj.resBody.indexOf('/XObject');
             if (xoPos !== -1) {
                 const xoDictStart = pObj.resBody.indexOf('<<', xoPos);
@@ -933,17 +934,6 @@
                         if (fDec && fDec.length) {
                             const fTxt = new TextDecoder('latin1').decode(fDec);
                             fullStream = fullStream.replace(new RegExp(xName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+Do\\b', 'g'), `\nq\n${fTxt}\nQ\n`);
-                            const frPos = xDict.indexOf('/Resources');
-                            if (frPos !== -1) {
-                                const frRef = xDict.slice(frPos).match(/\/Resources\s*(\d+)\s+\d+\s+R/);
-                                if (frRef) {
-                                    const frRaw = getObjRaw(parseInt(frRef[1], 10));
-                                    if (frRaw && frRaw.includes('<<')) extraResList.push(resolveRes(extractDict(frRaw, frRaw.indexOf('<<'))));
-                                } else {
-                                    const frStart = xDict.indexOf('<<', frPos);
-                                    if (frStart !== -1) extraResList.push(resolveRes(extractDict(xDict, frStart)));
-                                }
-                            }
                         }
                     } else if (/\/Subtype\s*\/Image\b/.test(xDict)) {
                         const wm = xDict.match(/\/Width\s+(\d+)/), hm = xDict.match(/\/Height\s+(\d+)/);
@@ -961,43 +951,15 @@
                     }
                 }
             }
-            let effectiveResBody = pObj.resBody;
-            if (extraResList.length) {
-                const mergeDicts = (baseStr, addStr) => {
-                    let out = baseStr;
-                    for (const sec of ['/Font', '/ExtGState', '/ColorSpace', '/XObject', '/Pattern', '/Shading']) {
-                        const aPos = addStr.indexOf(sec);
-                        if (aPos === -1) continue;
-                        const aDictStart = addStr.indexOf('<<', aPos);
-                        if (aDictStart === -1) continue;
-                        const aInner = extractDict(addStr, aDictStart).slice(2, -2).trim();
-                        if (!aInner) continue;
-                        const bPos = out.indexOf(sec);
-                        if (bPos !== -1) {
-                            const bDictStart = out.indexOf('<<', bPos);
-                            if (bDictStart !== -1) {
-                                const bFull = extractDict(out, bDictStart);
-                                const bInner = bFull.slice(2, -2).trim();
-                                out = out.slice(0, bDictStart) + `<< ${bInner} ${aInner} >>` + out.slice(bDictStart + bFull.length);
-                                continue;
-                            }
-                        }
-                        const endPos = out.lastIndexOf('>>');
-                        if (endPos !== -1) {
-                            out = out.slice(0, endPos) + ` ${sec} << ${aInner} >> >>`;
-                        }
-                    }
-                    return out;
-                };
-                for (const er of extraResList) effectiveResBody = mergeDicts(effectiveResBody, er);
-            }
-            const expandedBytes = new Uint8Array(fullStream.length);
-            for (let k = 0; k < fullStream.length; k++) expandedBytes[k] = fullStream.charCodeAt(k) & 0xff;
+            const totalLen = u8Parts.reduce((s, a) => s + a.length, 0);
+            const mergedStream = new Uint8Array(totalLen);
+            let off = 0;
+            for (const a of u8Parts) { mergedStream.set(a, off); off += a.length; }
             const pageId = pageSeq++;
             pageCache.set(pageId, {
                 pageNum: pageIdxInFile,
-                streamBytes: expandedBytes,
-                resBody: effectiveResBody,
+                streamBytes: mergedStream,
+                resBody: pObj.resBody,
                 pageW: pObj.w,
                 pageH: pObj.h,
                 getObjBytes
@@ -2438,15 +2400,14 @@
             }
             return false;
         };
-        const sourcePdfDocCache = new Map();
         const getSourcePdfDoc = async (fileName) => {
             if (sourcePdfDocCache.has(fileName)) return sourcePdfDocCache.get(fileName);
             let buf = null;
-            if (memStore.has(fileName) && memStore.get(fileName).buf) {
+            if (memStore.has(fileName) && memStore.get(fileName).buf && memStore.get(fileName).buf.byteLength > 0) {
                 buf = memStore.get(fileName).buf;
             } else {
                 const rec = await getPdfByName(fileName);
-                if (rec && rec.buf) {
+                if (rec && rec.buf && rec.buf.byteLength > 0) {
                     memStore.set(fileName, rec);
                     buf = rec.buf;
                 }
@@ -3557,6 +3518,8 @@
                     URL.revokeObjectURL(shopUiState.currentPdfUrl);
                     shopUiState.currentPdfUrl = null;
                 }
+                cardSpriteCache.clear();
+                sourcePdfDocCache.clear();
                 const savedRaw = await getSavedShopCards(shopId);
                 shopUiState = {
                     shop: shopId,
