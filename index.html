@@ -958,8 +958,6 @@
             for (const a of u8Parts) { mergedStream.set(a, off); off += a.length; }
             const pageId = pageSeq++;
             pageCache.set(pageId, {
-                sourceFile: fileName,
-                pageNum: pageIdxInFile,
                 streamBytes: mergedStream,
                 resBody: pObj.resBody,
                 pageW: pObj.w,
@@ -2073,16 +2071,8 @@
                 tdName.appendChild(cardWrap);
                 let hoverActive = false;
                 const getOrRenderSprite = async () => {
-                    const key = getCardSpriteKey(en);
-                    if (en.previewCanvas) return en.previewCanvas;
-                    if (cardSpriteCache.has(key)) {
-                        en.previewCanvas = cardSpriteCache.get(key);
-                        return en.previewCanvas;
-                    }
                     if (onRequestCardSprite) {
-                        const sp = await onRequestCardSprite(en);
-                        if (sp) en.previewCanvas = sp;
-                        return sp;
+                        return await onRequestCardSprite(en);
                     }
                     return null;
                 };
@@ -2374,123 +2364,96 @@
         };
         let mobileRenderSeq = 0;
         let prevObserver = null;
-        const hydrateCardItemRef = async (c) => {
-            if (!c) return false;
-            const curRef = c.item && c.item.cardRef;
-            const cachedPage = curRef ? pageCache.get(curRef.pageId) : null;
-            if (cachedPage && c.sourceFile && cachedPage.sourceFile === c.sourceFile) return true;
-            const filesToSearch = c.sourceFile ? Array.of(c.sourceFile) : Array.from(memStore.keys());
+        const getSpriteKey = (card) => {
+            const ref = (card.item && card.item.cardRef) || card.savedCardRef;
+            if (!ref || !ref.box) return `${card.title}||${card.sourceFile || ''}||${card.orient}`;
+            const b = ref.box;
+            return `${card.title}||${card.sourceFile || ''}||${card.orient}||${b.x1.toFixed(1)}_${b.y1.toFixed(1)}_${b.x2.toFixed(1)}_${b.y2.toFixed(1)}`;
+        };
+        const resolveCardRefFromSource = async (c) => {
+            if (!c || !c.sourceFile) return Boolean(c && c.item && c.item.cardRef);
+            const freshList = await ensurePageCacheForFile(c.sourceFile);
             const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
             const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
-            const b = (curRef && curRef.box) || (c.savedCardRef && c.savedCardRef.box) || null;
-            for (const fn of filesToSearch) {
-                const freshList = await ensurePageCacheForFile(fn);
-                let match = null;
-                if (b) {
-                    match = freshList.find((r) =>
-                        r.cardRef &&
-                        r.orient === c.orient &&
-                        Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
-                        Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
-                        Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
-                        Math.abs(r.cardRef.box.y2 - b.y2) < 2
-                    );
-                }
-                if (!match) {
-                    match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
-                }
-                if (match) {
-                    c.sourceFile = fn;
-                    c.item = { cardRef: match.cardRef, sourceFile: fn };
-                    return true;
-                }
+            let match = null;
+            if (c.savedCardRef && c.savedCardRef.box) {
+                const b = c.savedCardRef.box;
+                match = freshList.find((r) =>
+                    r.cardRef &&
+                    r.orient === c.orient &&
+                    (r.label === targetLbl || r.label === baseLbl) &&
+                    Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
+                    Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
+                    Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
+                    Math.abs(r.cardRef.box.y2 - b.y2) < 2
+                );
             }
-            return false;
+            if (!match) {
+                match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
+            }
+            if (match) {
+                c.item = { cardRef: match.cardRef };
+                return true;
+            }
+            return Boolean(c.item && c.item.cardRef);
         };
-        const getSourcePdfDoc = async (fileName) => {
-            if (sourcePdfDocCache.has(fileName)) return sourcePdfDocCache.get(fileName);
-            let buf = null;
-            if (memStore.has(fileName) && memStore.get(fileName).buf && memStore.get(fileName).buf.byteLength > 0) {
-                buf = memStore.get(fileName).buf;
-            } else {
-                const rec = await getPdfByName(fileName);
-                if (rec && rec.buf && rec.buf.byteLength > 0) {
-                    memStore.set(fileName, rec);
-                    buf = rec.buf;
-                }
+        const prepareCardSprites = async (uniqueCards, seq = null) => {
+            for (const c of uniqueCards) {
+                await resolveCardRefFromSource(c);
             }
-            if (!buf || !window.pdfjsLib) return null;
+            const missing = uniqueCards.filter((c) => c.item && c.item.cardRef && !cardSpriteCache.has(getSpriteKey(c)));
+            if (!missing.length || !window.pdfjsLib) return;
+            const batchList = missing.map((c) => Object.assign({}, c, { pct: 100, count: 1 }));
+            const batchBlob = buildSelectedPdf(batchList, '');
+            if (!batchBlob) return;
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
-            const doc = await window.pdfjsLib.getDocument({
-                data: buf.slice(0),
+            const buf = await batchBlob.arrayBuffer();
+            if (seq !== null && seq !== mobileRenderSeq) return;
+            const pdfDoc = await window.pdfjsLib.getDocument({
+                data: buf,
                 disableFontFace: false,
                 useSystemFonts: true
             }).promise;
-            sourcePdfDocCache.set(fileName, doc);
-            return doc;
-        };
-        const prepareCardSprites = async (uniqueCards, seq = null) => {
-            const missing = Array.of();
-            for (const c of uniqueCards) {
-                const key = getCardSpriteKey(c);
-                if (cardSpriteCache.has(key)) {
-                    c.previewCanvas = cardSpriteCache.get(key);
-                    continue;
-                }
-                const ok = await hydrateCardItemRef(c);
-                if (ok && c.sourceFile) missing.push(c);
-            }
-            if (!missing.length || !window.pdfjsLib) return;
-            const byFileAndPage = new Map();
-            for (const c of missing) {
+            if (seq !== null && seq !== mobileRenderSeq) return;
+            const pW = 595, mL = 14, mT = 14, mB = 14;
+            const placements = Array.of();
+            let pageIdx = 1, cx = mL, cTop = mT, rMax = 0;
+            for (const c of batchList) {
                 const ref = c.item.cardRef;
-                const cachedPage = pageCache.get(ref.pageId);
-                const pageNum = cachedPage && cachedPage.pageNum ? cachedPage.pageNum : 1;
-                const grpKey = `${c.sourceFile}||${pageNum}`;
-                if (!byFileAndPage.has(grpKey)) byFileAndPage.set(grpKey, { fileName: c.sourceFile, pageNum, cards: Array.of() });
-                byFileAndPage.get(grpKey).cards.push(c);
+                const oW = Math.max(1, ref.box.x2 - ref.box.x1);
+                const oH = Math.max(1, ref.box.y2 - ref.box.y1);
+                if (cx > mL + 0.5 && cx + oW > pW - mL + 0.5) {
+                    cx = mL; cTop += rMax; rMax = 0;
+                }
+                if (cTop > mT + 0.5 && cTop + oH > 842 - mB + 0.5) {
+                    pageIdx++; cx = mL; cTop = mT; rMax = 0;
+                }
+                placements.push({ card: c, pageIdx, x: cx, y: cTop, w: oW, h: oH });
+                cx += oW;
+                rMax = Math.max(rMax, oH);
             }
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            for (const grp of byFileAndPage.values()) {
+            const renderScale = window.innerWidth <= 900 ? 1.65 : 2.2;
+            const maxPage = Math.min(pageIdx, pdfDoc.numPages);
+            for (let pNum = 1; pNum <= maxPage; pNum++) {
                 if (seq !== null && seq !== mobileRenderSeq) return;
-                const pdfDoc = await getSourcePdfDoc(grp.fileName);
-                if (!pdfDoc) continue;
-                const pIdx = Math.min(Math.max(1, grp.pageNum), pdfDoc.numPages);
-                const page = await pdfDoc.getPage(pIdx);
-                const renderScale = 2.0;
+                const page = await pdfDoc.getPage(pNum);
                 const vp = page.getViewport({ scale: renderScale });
                 const pageCv = document.createElement('canvas');
                 pageCv.width = Math.round(vp.width);
                 pageCv.height = Math.round(vp.height);
                 await page.render({ canvasContext: pageCv.getContext('2d'), viewport: vp }).promise;
                 if (seq !== null && seq !== mobileRenderSeq) return;
-                for (const c of grp.cards) {
-                    const ref = c.item.cardRef;
-                    const box = ref.box;
-                    const oW = Math.max(1, box.x2 - box.x1);
-                    const oH = Math.max(1, box.y2 - box.y1);
-                    const rectVp = vp.convertToViewportRectangle([box.x1, box.y1, box.x2, box.y2]);
-                    const sx = Math.max(0, Math.floor(Math.min(rectVp[0], rectVp[2])));
-                    const sy = Math.max(0, Math.floor(Math.min(rectVp[1], rectVp[3])));
-                    const sw = Math.min(pageCv.width - sx, Math.ceil(Math.abs(rectVp[2] - rectVp[0])));
-                    const sh = Math.min(pageCv.height - sy, Math.ceil(Math.abs(rectVp[3] - rectVp[1])));
-                    const sc = (c.pct || 100) / 100;
-                    const outW = Math.max(1, Math.round(oW * sc * dpr));
-                    const outH = Math.max(1, Math.round(oH * sc * dpr));
-                    const padPx = 2;
+                for (const pl of placements) {
+                    if (pl.pageIdx !== pNum) continue;
+                    const sx = Math.max(0, Math.floor(pl.x * renderScale));
+                    const sy = Math.max(0, Math.floor(pl.y * renderScale));
+                    const sw = Math.min(pageCv.width - sx, Math.ceil(pl.w * renderScale));
+                    const sh = Math.min(pageCv.height - sy, Math.ceil(pl.h * renderScale));
                     const sprite = document.createElement('canvas');
-                    sprite.width = outW + padPx * 2;
-                    sprite.height = outH + padPx * 2;
-                    const sCtx = sprite.getContext('2d');
-                    sCtx.fillStyle = '#fff';
-                    sCtx.fillRect(0, 0, sprite.width, sprite.height);
-                    sCtx.drawImage(pageCv, sx, sy, sw, sh, padPx, padPx, outW, outH);
-                    sCtx.strokeStyle = '#000';
-                    sCtx.lineWidth = Math.max(1, 0.75 * dpr);
-                    sCtx.strokeRect(padPx, padPx, outW, outH);
-                    const key = getCardSpriteKey(c);
-                    cardSpriteCache.set(key, sprite);
-                    c.previewCanvas = sprite;
+                    sprite.width = Math.max(1, sw);
+                    sprite.height = Math.max(1, sh);
+                    sprite.getContext('2d').drawImage(pageCv, sx, sy, sw, sh, 0, 0, sw, sh);
+                    cardSpriteCache.set(getSpriteKey(pl.card), sprite);
                 }
             }
         };
@@ -2553,7 +2516,6 @@
             }
             const stickyBar = shell.children[0];
             const wrap = shell.children[1];
-
             while (wrap.children.length > pages.length) {
                 wrap.lastChild.remove();
             }
@@ -2602,7 +2564,7 @@
                 const neededMap = new Map();
                 for (const idx of toRender) {
                     for (const it of pages[idx]) {
-                        neededMap.set(getCardSpriteKey(it.en), it.en);
+                        neededMap.set(getSpriteKey(it.en), it.en);
                     }
                 }
                 await prepareCardSprites(Array.from(neededMap.values()), seq);
@@ -2620,15 +2582,13 @@
                     ctx.fillStyle = '#fff';
                     ctx.fillRect(0, 0, pW, pH);
                     for (const it of pItems) {
-                        const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
+                        const sprite = cardSpriteCache.get(getSpriteKey(it.en));
                         if (sprite) {
-                            const padPt = 2 / Math.min(window.devicePixelRatio || 1, 2);
-                            ctx.drawImage(sprite, it.tX - padPt, it.tY - padPt, it.sW + padPt * 2, it.sH + padPt * 2);
-                        } else {
-                            ctx.strokeStyle = '#000';
-                            ctx.lineWidth = 0.75;
-                            ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
+                            ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
                         }
+                        ctx.strokeStyle = '#000';
+                        ctx.lineWidth = 0.75;
+                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
                     cv.style.width = `${Math.round(targetW)}px`;
                     cv.style.height = `${estH}px`;
@@ -2709,7 +2669,7 @@
         };
         const buildPdfBlobForActive = async (activeForPdf) => {
             for (const c of activeForPdf) {
-                await hydrateCardItemRef(c);
+                await resolveCardRefFromSource(c);
             }
             const blob = buildSelectedPdf(activeForPdf, '');
             if (!blob) return null;
@@ -2764,6 +2724,9 @@
                     await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
                 }
             }, 15);
+        };
+        prevState.onSpoilerToggle = () => {
+            if (prevState.dirty) updatePreview();
         };
         prevState.onSpoilerToggle = () => {
             if (prevState.dirty) updatePreview();
@@ -2925,7 +2888,22 @@
             spoilers,
             async (cardEntry) => {
                 await prepareCardSprites([cardEntry], null);
-                return cardEntry.previewCanvas || cardSpriteCache.get(getCardSpriteKey(cardEntry)) || null;
+                const ref = (cardEntry.item && cardEntry.item.cardRef) || cardEntry.savedCardRef;
+                const b = ref && ref.box;
+                const key = b
+                    ? `${cardEntry.title}||${cardEntry.sourceFile || ''}||${cardEntry.orient}||${b.x1.toFixed(1)}_${b.y1.toFixed(1)}_${b.x2.toFixed(1)}_${b.y2.toFixed(1)}`
+                    : `${cardEntry.title}||${cardEntry.sourceFile || ''}||${cardEntry.orient}`;
+                const rawSp = cardSpriteCache.get(key);
+                if (!rawSp) return null;
+                const out = document.createElement('canvas');
+                out.width = rawSp.width;
+                out.height = rawSp.height;
+                const ctx = out.getContext('2d');
+                ctx.drawImage(rawSp, 0, 0);
+                ctx.strokeStyle = '#000';
+                ctx.lineWidth = Math.max(1.5, rawSp.width / Math.max(1, b ? (b.x2 - b.x1) : 100) * 0.75);
+                ctx.strokeRect(0, 0, out.width, out.height);
+                return out;
             }
         );
         const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '311px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
