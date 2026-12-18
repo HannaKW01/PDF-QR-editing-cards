@@ -2376,28 +2376,31 @@
         const hydrateCardItemRef = async (c) => {
             if (!c) return false;
             if (c.item && c.item.cardRef && pageCache.has(c.item.cardRef.pageId) && (!c.sourceFile || !c.item.sourceFile || c.item.sourceFile === c.sourceFile)) return true;
-            if (!c.sourceFile) return false;
-            const freshList = await ensurePageCacheForFile(c.sourceFile);
+            const filesToSearch = c.sourceFile ? Array.of(c.sourceFile) : Array.from(memStore.keys());
             const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
             const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
             const b = (c.item && c.item.cardRef && c.item.cardRef.box) || (c.savedCardRef && c.savedCardRef.box) || null;
-            let match = null;
-            if (b) {
-                match = freshList.find((r) =>
-                    r.cardRef &&
-                    r.orient === c.orient &&
-                    Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
-                    Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
-                    Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
-                    Math.abs(r.cardRef.box.y2 - b.y2) < 2
-                );
-            }
-            if (!match) {
-                match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
-            }
-            if (match) {
-                c.item = { cardRef: match.cardRef, sourceFile: c.sourceFile };
-                return true;
+            for (const fn of filesToSearch) {
+                const freshList = await ensurePageCacheForFile(fn);
+                let match = null;
+                if (b) {
+                    match = freshList.find((r) =>
+                        r.cardRef &&
+                        r.orient === c.orient &&
+                        Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
+                        Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
+                        Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
+                        Math.abs(r.cardRef.box.y2 - b.y2) < 2
+                    );
+                }
+                if (!match) {
+                    match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
+                }
+                if (match) {
+                    c.sourceFile = fn;
+                    c.item = { cardRef: match.cardRef, sourceFile: fn };
+                    return true;
+                }
             }
             return false;
         };
@@ -2460,14 +2463,14 @@
                 if (seq !== null && seq !== mobileRenderSeq) return;
                 for (const c of grp.cards) {
                     const ref = c.item.cardRef;
-                    const pageH = ref.pageH || (vp.height / renderScale);
                     const box = ref.box;
                     const oW = Math.max(1, box.x2 - box.x1);
                     const oH = Math.max(1, box.y2 - box.y1);
-                    const sx = Math.max(0, Math.floor(box.x1 * renderScale));
-                    const sy = Math.max(0, Math.floor((pageH - box.y2) * renderScale));
-                    const sw = Math.min(pageCv.width - sx, Math.ceil(oW * renderScale));
-                    const sh = Math.min(pageCv.height - sy, Math.ceil(oH * renderScale));
+                    const rectVp = vp.convertToViewportRectangle([box.x1, box.y1, box.x2, box.y2]);
+                    const sx = Math.max(0, Math.floor(Math.min(rectVp[0], rectVp[2])));
+                    const sy = Math.max(0, Math.floor(Math.min(rectVp[1], rectVp[3])));
+                    const sw = Math.min(pageCv.width - sx, Math.ceil(Math.abs(rectVp[2] - rectVp[0])));
+                    const sh = Math.min(pageCv.height - sy, Math.ceil(Math.abs(rectVp[3] - rectVp[1])));
                     const sc = (c.pct || 100) / 100;
                     const outW = Math.max(1, Math.round(oW * sc * dpr));
                     const outH = Math.max(1, Math.round(oH * sc * dpr));
