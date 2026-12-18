@@ -2382,7 +2382,7 @@
             const filesToSearch = c.sourceFile ? Array.of(c.sourceFile) : Array.from(memStore.keys());
             const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
             const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
-            const b = (c.item && c.item.cardRef && c.item.cardRef.box) || (c.savedCardRef && c.savedCardRef.box) || null;
+            const b = (curRef && curRef.box) || (c.savedCardRef && c.savedCardRef.box) || null;
             for (const fn of filesToSearch) {
                 const freshList = await ensurePageCacheForFile(fn);
                 let match = null;
