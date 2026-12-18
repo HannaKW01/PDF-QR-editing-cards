@@ -2374,13 +2374,12 @@
             const freshList = await ensurePageCacheForFile(c.sourceFile);
             const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
             const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
+            const b = (c.item && c.item.cardRef && c.item.cardRef.box) || (c.savedCardRef && c.savedCardRef.box) || null;
             let match = null;
-            if (c.savedCardRef && c.savedCardRef.box) {
-                const b = c.savedCardRef.box;
+            if (b) {
                 match = freshList.find((r) =>
                     r.cardRef &&
                     r.orient === c.orient &&
-                    (r.label === targetLbl || r.label === baseLbl) &&
                     Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
                     Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
                     Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
