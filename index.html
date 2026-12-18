@@ -32,6 +32,21 @@
     let pdfMenuOpen = false;
     let shopMenuOpen = false;
     const parsedCache = new Map();
+    const cardSpriteCache = new Map();
+    const getCardSpriteKey = (card) => {
+        const ref = (card.item && card.item.cardRef) || card.savedCardRef;
+        if (!ref || !ref.box) return `${card.title}||${card.sourceFile || ''}||${card.orient}||${card.pct || 100}`;
+        const b = ref.box;
+        return `${card.title}||${card.sourceFile || ''}||${card.orient}||${card.pct || 100}||${b.x1.toFixed(1)}_${b.y1.toFixed(1)}_${b.x2.toFixed(1)}_${b.y2.toFixed(1)}`;
+    };
+    const getCardSizeMmText = (card) => {
+        const ref = (card.item && card.item.cardRef) || card.savedCardRef;
+        if (!ref || !ref.box) return '';
+        const sc = (card.pct || 100) / 100;
+        const wMm = Math.round((ref.box.x2 - ref.box.x1) * sc * 25.4 / 72);
+        const hMm = Math.round((ref.box.y2 - ref.box.y1) * sc * 25.4 / 72);
+        return (wMm > 0 && hMm > 0) ? `${wMm}×${hMm} мм.` : '';
+    };
     const defaultSpoilers = () => ({ filters: true, main: false, cards: false, preview: true });
     let shopUiState = {
         shop: '',
@@ -112,6 +127,7 @@
         memStore.delete(name);
         parsedCache.delete(name);
         fileVectorsCache.delete(name);
+        cardSpriteCache.clear();
         try { await dbOp(STORE_NAME, 'readwrite', (st) => st.delete(name)); } catch (e) {}
         try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(name)); } catch (e) {}
     };
@@ -1242,14 +1258,7 @@
         wrap.onclick = () => inp.focus();
         return { el: wrap, input: inp, getValue: () => parseInt(inp.value, 10) || 100, setValue: (v) => { inp.value = String(v); resize(); } };
     };
-    const makePctBadge = (val, box) => {
-        const sc = (val || 100) / 100;
-        let tip = 'Размер карточки';
-        if (box) {
-            const wMm = Math.round((box.x2 - box.x1) * sc * 25.4 / 72);
-            const hMm = Math.round((box.y2 - box.y1) * sc * 25.4 / 72);
-            if (wMm > 0 && hMm > 0) tip = `Размер карточки: ${wMm}×${hMm} мм.`;
-        }
+    const makePctBadge = (val) => {
         const wrap = mk('div', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '1px',
             background: '#1e1e26',
@@ -1259,7 +1268,7 @@
             backgroundRepeat: 'no-repeat',
             border: 'none', borderRadius: '0',
             padding: '1px 3px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle', flexShrink: '0', userSelect: 'none'
-        }, { title: tip });
+        });
         const numSpan = mk('span', { color: '#9e9eb3', fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: String(val) });
         const pctSign = mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '%' });
         wrap.append(numSpan, pctSign);
@@ -1316,6 +1325,84 @@
         const tx = mk('div', { fontFamily: 'monospace', fontSize: '13px', wordBreak: 'break-all', background: '#121216', padding: '10px', borderRadius: '6px', userSelect: 'all' }, { textContent: code });
         ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
         md.append(hd, im, tx); ov.appendChild(md); document.body.appendChild(ov);
+    };
+    let hoverTipEl = null;
+    const cloneCanvasVisual = (srcCv, maxW, maxH) => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rawW = srcCv.width / dpr;
+        const rawH = srcCv.height / dpr;
+        const k = Math.min(1, maxW / Math.max(1, rawW), maxH / Math.max(1, rawH));
+        const dispW = Math.max(20, Math.round(rawW * k));
+        const dispH = Math.max(20, Math.round(rawH * k));
+        const out = mk('canvas', {
+            width: `${dispW}px`,
+            height: `${dispH}px`,
+            display: 'block',
+            background: '#fff',
+            margin: '0 auto'
+        });
+        out.width = srcCv.width;
+        out.height = srcCv.height;
+        out.getContext('2d').drawImage(srcCv, 0, 0);
+        return out;
+    };
+    const moveCardHoverTip = (x, y) => {
+        if (!hoverTipEl || hoverTipEl.style.display === 'none') return;
+        const rect = hoverTipEl.getBoundingClientRect();
+        const pad = 14;
+        let left = x + pad;
+        let top = y + pad;
+        if (left + rect.width > window.innerWidth - 8) left = Math.max(8, x - rect.width - pad);
+        if (top + rect.height > window.innerHeight - 8) top = Math.max(8, y - rect.height - pad);
+        hoverTipEl.style.left = `${left}px`;
+        hoverTipEl.style.top = `${top}px`;
+    };
+    const showCardHoverTip = (srcCv, sizeText, x, y) => {
+        if (!hoverTipEl) {
+            hoverTipEl = mk('div', {
+                position: 'fixed', zIndex: '9998', pointerEvents: 'none',
+                background: '#1e1e26', border: `1px solid ${ACCENT}`, borderRadius: '8px',
+                padding: '10px', boxShadow: '0 8px 24px rgba(0,0,0,0.65)',
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px'
+            });
+            document.body.appendChild(hoverTipEl);
+        }
+        hoverTipEl.textContent = '';
+        hoverTipEl.appendChild(cloneCanvasVisual(srcCv, 340, 260));
+        if (sizeText) {
+            hoverTipEl.appendChild(mk('div', {
+                fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', color: '#e6e6e6', lineHeight: '1.2'
+            }, { textContent: sizeText }));
+        }
+        hoverTipEl.style.display = 'flex';
+        moveCardHoverTip(x, y);
+    };
+    const hideCardHoverTip = () => {
+        if (hoverTipEl) hoverTipEl.style.display = 'none';
+    };
+    const showCardMobileModal = (srcCv, sizeText) => {
+        const ov = mk('div', {
+            position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.78)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: '9999', padding: '16px'
+        });
+        const md = mk('div', {
+            background: '#1e1e26', border: `1px solid ${ACCENT}`, borderRadius: '10px',
+            padding: '14px', boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
+            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px',
+            maxWidth: '92vw'
+        });
+        const maxW = Math.min(340, window.innerWidth - 64);
+        const maxH = Math.min(360, window.innerHeight - 120);
+        md.appendChild(cloneCanvasVisual(srcCv, maxW, maxH));
+        if (sizeText) {
+            md.appendChild(mk('div', {
+                fontFamily: 'monospace', fontSize: '13px', fontWeight: '700', color: '#e6e6e6'
+            }, { textContent: sizeText }));
+        }
+        ov.onclick = () => ov.remove();
+        ov.appendChild(md);
+        document.body.appendChild(ov);
     };
     const EQUIP_ICONS = {
         island: {
@@ -1891,7 +1978,7 @@
         refreshAvailability();
         return { el: tbl, refreshAvailability };
     }
-    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery, spoilerState) {
+    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery, spoilerState, onRequestCardSprite) {
         const selW = mk('div', { position: 'absolute', left: '323px', top: '224px', bottom: '0', width: '286px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
         if (spoilerState && spoilerState.cards) selW.classList.add('is-collapsed');
         const mobTitleBar = mk('div', {
@@ -1963,21 +2050,57 @@
                     sideChar = 'R';
                     sideTip = 'ФИНИШ';
                 }
-                const tdName = mk('td', { width: '171px', padding: '4px 6px 4px 8px', borderBottom: '1px solid #333', borderRight: '1px solid #333', color: '#9e9eb3', fontWeight: '700', verticalAlign: 'middle', boxSizing: 'border-box' }, { title: en.title });
+                const tdName = mk('td', { width: '171px', padding: '4px 6px 4px 8px', borderBottom: '1px solid #333', borderRight: '1px solid #333', color: '#9e9eb3', fontWeight: '700', verticalAlign: 'middle', boxSizing: 'border-box', cursor: 'pointer' });
                 const cardWrap = mk('div', { display: 'flex', alignItems: 'center', gap: '5px', width: '100%' });
                 const nameSpan = mk('span', { flex: '1', minWidth: '0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'left' }, { textContent: baseTitle });
                 cardWrap.appendChild(nameSpan);
                 if (sideChar) {
-                    const sideSpan = mk('span', { fontSize: '11px', fontWeight: '700', color: '#9e9eb3', flexShrink: '0', userSelect: 'none' }, { textContent: sideChar, title: sideTip });
+                    const sideSpan = mk('span', { fontSize: '11px', fontWeight: '700', color: '#9e9eb3', flexShrink: '0', userSelect: 'none' }, { textContent: sideChar });
                     cardWrap.appendChild(sideSpan);
                 }
-                const orWrap = mk('span', { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#ccc', flexShrink: '0' }, { title: en.orient === 'v' ? 'Вертикальная карточка' : 'Горизонтальная карточка' });
+                const orWrap = mk('span', { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#ccc', flexShrink: '0' });
                 const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
                 s.appendChild(en.orient === 'v' ? svgEl('rect', { x: '6', y: '3', width: '12', height: '18', rx: '2' }) : svgEl('rect', { x: '3', y: '6', width: '18', height: '12', rx: '2' }));
                 orWrap.appendChild(s);
-                const boxRef = (en.item && en.item.cardRef && en.item.cardRef.box) || (en.savedCardRef && en.savedCardRef.box) || null;
-                cardWrap.append(orWrap, makePctBadge(en.pct || 100, boxRef));
+                cardWrap.append(orWrap, makePctBadge(en.pct || 100));
                 tdName.appendChild(cardWrap);
+                let hoverActive = false;
+                const getOrRenderSprite = async () => {
+                    const key = getCardSpriteKey(en);
+                    if (en.previewCanvas) return en.previewCanvas;
+                    if (cardSpriteCache.has(key)) {
+                        en.previewCanvas = cardSpriteCache.get(key);
+                        return en.previewCanvas;
+                    }
+                    if (onRequestCardSprite) {
+                        const sp = await onRequestCardSprite(en);
+                        if (sp) en.previewCanvas = sp;
+                        return sp;
+                    }
+                    return null;
+                };
+                tdName.onmouseenter = async (e) => {
+                    if (window.innerWidth <= 900) return;
+                    hoverActive = true;
+                    const px = e.clientX, py = e.clientY;
+                    const sp = await getOrRenderSprite();
+                    if (!hoverActive || !sp) return;
+                    showCardHoverTip(sp, getCardSizeMmText(en), px, py);
+                };
+                tdName.onmousemove = (e) => {
+                    if (window.innerWidth <= 900 || !hoverActive) return;
+                    moveCardHoverTip(e.clientX, e.clientY);
+                };
+                tdName.onmouseleave = () => {
+                    hoverActive = false;
+                    hideCardHoverTip();
+                };
+                tdName.onclick = async (e) => {
+                    if (window.innerWidth > 900) return;
+                    e.stopPropagation();
+                    const sp = await getOrRenderSprite();
+                    if (sp) showCardMobileModal(sp, getCardSizeMmText(en));
+                };
                 const qtyVal = Math.min(99, Math.max(1, Number(en.count) || 1));
                 const tdQty = mk('td', { ...tdB, width: '34px', padding: '2px' }, { title: 'Количество копий (1–99)' });
                 const qtyInp = mk('input', {
@@ -2244,26 +2367,58 @@
         };
         let mobileRenderSeq = 0;
         let prevObserver = null;
-        const cardSpriteCache = new Map();
-        const getSpriteKey = (card) => {
-            const b = card.item.cardRef.box;
-            return `${card.title}||${card.sourceFile}||${card.orient}||${b.x1.toFixed(1)}_${b.y1.toFixed(1)}_${b.x2.toFixed(1)}_${b.y2.toFixed(1)}`;
+        const hydrateCardItemRef = async (c) => {
+            if (!c || (c.item && c.item.cardRef)) return true;
+            if (!c.sourceFile) return false;
+            const freshList = await ensurePageCacheForFile(c.sourceFile);
+            const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
+            const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
+            let match = null;
+            if (c.savedCardRef && c.savedCardRef.box) {
+                const b = c.savedCardRef.box;
+                match = freshList.find((r) =>
+                    r.cardRef &&
+                    r.orient === c.orient &&
+                    (r.label === targetLbl || r.label === baseLbl) &&
+                    Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
+                    Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
+                    Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
+                    Math.abs(r.cardRef.box.y2 - b.y2) < 2
+                );
+            }
+            if (!match) {
+                match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
+            }
+            if (match) {
+                c.item = { cardRef: match.cardRef };
+                return true;
+            }
+            return false;
         };
-        const prepareCardSprites = async (uniqueCards, seq) => {
-            const missing = uniqueCards.filter((c) => !cardSpriteCache.has(getSpriteKey(c)));
+        const prepareCardSprites = async (uniqueCards, seq = null) => {
+            const missing = Array.of();
+            for (const c of uniqueCards) {
+                const key = getCardSpriteKey(c);
+                if (cardSpriteCache.has(key)) {
+                    c.previewCanvas = cardSpriteCache.get(key);
+                    continue;
+                }
+                const ok = await hydrateCardItemRef(c);
+                if (ok) missing.push(c);
+            }
             if (!missing.length || !window.pdfjsLib) return;
-            const batchList = missing.map((c) => Object.assign({}, c, { pct: 100, count: 1 }));
+            const batchList = missing.map((c) => Object.assign({}, c, { count: 1 }));
             const batchBlob = buildSelectedPdf(batchList, '');
             if (!batchBlob) return;
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
             const buf = await batchBlob.arrayBuffer();
-            if (seq !== mobileRenderSeq) return;
+            if (seq !== null && seq !== mobileRenderSeq) return;
             const pdfDoc = await window.pdfjsLib.getDocument({
                 data: buf,
                 disableFontFace: false,
                 useSystemFonts: true
             }).promise;
-            if (seq !== mobileRenderSeq) return;
+            if (seq !== null && seq !== mobileRenderSeq) return;
             const pW = 595, mL = 14, mT = 14, mB = 14;
             const placements = Array.of();
             let pageIdx = 1, cx = mL, cTop = mT, rMax = 0;
@@ -2271,38 +2426,50 @@
                 const ref = c.item.cardRef;
                 const oW = Math.max(1, ref.box.x2 - ref.box.x1);
                 const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-                if (cx > mL + 0.5 && cx + oW > pW - mL + 0.5) {
-                    cx = mL; cTop += rMax; rMax = 0;
+                const sc = (c.pct || 100) / 100;
+                const sW = Number((oW * sc).toFixed(2));
+                const sH = Number((oH * sc).toFixed(2));
+                if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
+                    cx = Number(mL.toFixed(2));
+                    cTop = Number((cTop + rMax).toFixed(2));
+                    rMax = 0;
                 }
-                if (cTop > mT + 0.5 && cTop + oH > 842 - mB + 0.5) {
-                    pageIdx++; cx = mL; cTop = mT; rMax = 0;
+                if (cTop > mT + 0.5 && cTop + sH > 842 - mB + 0.5) {
+                    pageIdx++;
+                    cx = mL;
+                    cTop = mT;
+                    rMax = 0;
                 }
-                placements.push({ card: c, pageIdx, x: cx, y: cTop, w: oW, h: oH });
-                cx += oW;
-                rMax = Math.max(rMax, oH);
+                placements.push({ card: c, pageIdx, x: cx, y: cTop, w: sW, h: sH });
+                cx = Number((cx + sW).toFixed(2));
+                rMax = Math.max(rMax, sH);
             }
-            const renderScale = window.innerWidth <= 900 ? 1.65 : 2.2;
+            const renderScale = Math.min(window.devicePixelRatio || 1, 2);
             const maxPage = Math.min(pageIdx, pdfDoc.numPages);
             for (let pNum = 1; pNum <= maxPage; pNum++) {
-                if (seq !== mobileRenderSeq) return;
+                if (seq !== null && seq !== mobileRenderSeq) return;
                 const page = await pdfDoc.getPage(pNum);
                 const vp = page.getViewport({ scale: renderScale });
                 const pageCv = document.createElement('canvas');
                 pageCv.width = Math.round(vp.width);
                 pageCv.height = Math.round(vp.height);
                 await page.render({ canvasContext: pageCv.getContext('2d'), viewport: vp }).promise;
-                if (seq !== mobileRenderSeq) return;
+                if (seq !== null && seq !== mobileRenderSeq) return;
                 for (const pl of placements) {
                     if (pl.pageIdx !== pNum) continue;
-                    const sx = Math.max(0, Math.floor(pl.x * renderScale));
-                    const sy = Math.max(0, Math.floor(pl.y * renderScale));
-                    const sw = Math.min(pageCv.width - sx, Math.ceil(pl.w * renderScale));
-                    const sh = Math.min(pageCv.height - sy, Math.ceil(pl.h * renderScale));
+                    const padPx = 2;
+                    const sx = Math.max(0, Math.floor(pl.x * renderScale) - padPx);
+                    const sy = Math.max(0, Math.floor(pl.y * renderScale) - padPx);
+                    const sw = Math.min(pageCv.width - sx, Math.ceil(pl.w * renderScale) + padPx * 2);
+                    const sh = Math.min(pageCv.height - sy, Math.ceil(pl.h * renderScale) + padPx * 2);
                     const sprite = document.createElement('canvas');
                     sprite.width = Math.max(1, sw);
                     sprite.height = Math.max(1, sh);
                     sprite.getContext('2d').drawImage(pageCv, sx, sy, sw, sh, 0, 0, sw, sh);
-                    cardSpriteCache.set(getSpriteKey(pl.card), sprite);
+                    const key = getCardSpriteKey(pl.card);
+                    cardSpriteCache.set(key, sprite);
+                    const orig = missing.find((m) => getCardSpriteKey(m) === key);
+                    if (orig) orig.previewCanvas = sprite;
                 }
             }
         };
@@ -2414,7 +2581,7 @@
                 const neededMap = new Map();
                 for (const idx of toRender) {
                     for (const it of pages[idx]) {
-                        neededMap.set(getSpriteKey(it.en), it.en);
+                        neededMap.set(getCardSpriteKey(it.en), it.en);
                     }
                 }
                 await prepareCardSprites(Array.from(neededMap.values()), seq);
@@ -2432,13 +2599,15 @@
                     ctx.fillStyle = '#fff';
                     ctx.fillRect(0, 0, pW, pH);
                     for (const it of pItems) {
-                        const sprite = cardSpriteCache.get(getSpriteKey(it.en));
+                        const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
                         if (sprite) {
-                            ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
+                            const padPt = 2 / Math.min(window.devicePixelRatio || 1, 2);
+                            ctx.drawImage(sprite, it.tX - padPt, it.tY - padPt, it.sW + padPt * 2, it.sH + padPt * 2);
+                        } else {
+                            ctx.strokeStyle = '#000';
+                            ctx.lineWidth = 0.75;
+                            ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                         }
-                        ctx.strokeStyle = '#000';
-                        ctx.lineWidth = 0.75;
-                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
                     cv.style.width = `${Math.round(targetW)}px`;
                     cv.style.height = `${estH}px`;
@@ -2519,28 +2688,7 @@
         };
         const buildPdfBlobForActive = async (activeForPdf) => {
             for (const c of activeForPdf) {
-                if (c.sourceFile) {
-                    const freshList = await ensurePageCacheForFile(c.sourceFile);
-                    const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
-                    const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
-                    let match = null;
-                    if (c.savedCardRef && c.savedCardRef.box) {
-                        const b = c.savedCardRef.box;
-                        match = freshList.find((r) =>
-                            r.cardRef &&
-                            r.orient === c.orient &&
-                            (r.label === targetLbl || r.label === baseLbl) &&
-                            Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
-                            Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
-                            Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
-                            Math.abs(r.cardRef.box.y2 - b.y2) < 2
-                        );
-                    }
-                    if (!match) {
-                        match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
-                    }
-                    if (match) c.item = { cardRef: match.cardRef };
-                }
+                await hydrateCardItemRef(c);
             }
             const blob = buildSelectedPdf(activeForPdf, '');
             if (!blob) return null;
@@ -2608,6 +2756,7 @@
         const addSlotCardsToSaved = (slotsList, ignoreCheck = false) => {
             if (!uiState || !activeShop) return;
             let changed = false, needPdfRefresh = false;
+            const addedForSprites = Array.of();
             for (const { p, slotObj, slotSt } of slotsList) {
                 if (!slotObj || (!ignoreCheck && !slotSt.checked)) continue;
                 const b = p.label || '—', both = Boolean(p.start && p.finish);
@@ -2627,8 +2776,11 @@
                             changed = true;
                             if (existing.inPdf) needPdfRefresh = true;
                         }
+                        if (!existing.previewCanvas && !cardSpriteCache.has(getCardSpriteKey(existing))) {
+                            addedForSprites.push(existing);
+                        }
                     } else {
-                        uiState.savedCards.push({
+                        const newEntry = {
                             id: `${t}__${orient}__${pctVal}`,
                             title: t,
                             orient,
@@ -2637,8 +2789,15 @@
                             inPdf: false,
                             item: cardItem,
                             sourceFile: cardItem.sourceFile || '',
-                            savedCardRef: cardItem.cardRef ? { pageId: cardItem.cardRef.pageId, box: cardItem.cardRef.box } : null
-                        });
+                            savedCardRef: cardItem.cardRef ? { pageId: cardItem.cardRef.pageId, box: cardItem.cardRef.box } : null,
+                            previewCanvas: null
+                        };
+                        if (cardSpriteCache.has(getCardSpriteKey(newEntry))) {
+                            newEntry.previewCanvas = cardSpriteCache.get(getCardSpriteKey(newEntry));
+                        } else {
+                            addedForSprites.push(newEntry);
+                        }
+                        uiState.savedCards.push(newEntry);
                         changed = true;
                     }
                 }
@@ -2646,6 +2805,9 @@
             if (changed) {
                 saveShopCards(activeShop, uiState.savedCards);
                 refreshSavedCardsUi(needPdfRefresh);
+                if (addedForSprites.length) {
+                    setTimeout(() => { prepareCardSprites(addedForSprites, null).catch(() => {}); }, 25);
+                }
             }
         };
         let fltCtrl = null;
@@ -2739,7 +2901,11 @@
                 refreshSavedCardsUi(Boolean(target.inPdf));
             },
             getSearchQuery,
-            spoilers
+            spoilers,
+            async (cardEntry) => {
+                await prepareCardSprites([cardEntry], null);
+                return cardEntry.previewCanvas || cardSpriteCache.get(getCardSpriteKey(cardEntry)) || null;
+            }
         );
         const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '311px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
         if (spoilers.main) outerBox.classList.add('is-collapsed');
