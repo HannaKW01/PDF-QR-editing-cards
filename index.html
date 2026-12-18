@@ -140,6 +140,7 @@
             orient: c.orient,
             pct: c.pct,
             count: Math.min(99, Math.max(1, Number(c.count) || 1)),
+            qr: c.qr || (c.item && c.item.code) || '',
             sourceFile: c.sourceFile || '',
             savedCardRef: c.item && c.item.cardRef ? {
                 pageId: c.item.cardRef.pageId,
@@ -2373,8 +2374,12 @@
             const freshList = await ensurePageCacheForFile(c.sourceFile);
             const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
             const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
+            const qrCode = String(c.qr || (c.item && c.item.code) || '').trim();
             let match = null;
-            if (c.savedCardRef && c.savedCardRef.box) {
+            if (qrCode) {
+                match = freshList.find((r) => r.cardRef && r.orient === c.orient && r.qr === qrCode);
+            }
+            if (!match && c.savedCardRef && c.savedCardRef.box) {
                 const b = c.savedCardRef.box;
                 match = freshList.find((r) =>
                     r.cardRef &&
@@ -2390,7 +2395,8 @@
                 match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
             }
             if (match) {
-                c.item = { cardRef: match.cardRef };
+                if (!c.qr && match.qr) c.qr = match.qr;
+                c.item = { cardRef: match.cardRef, code: match.qr || qrCode };
                 return true;
             }
             return Boolean(c.item && c.item.cardRef);
@@ -2692,28 +2698,7 @@
         };
         const buildPdfBlobForActive = async (activeForPdf) => {
             for (const c of activeForPdf) {
-                if (c.sourceFile) {
-                    const freshList = await ensurePageCacheForFile(c.sourceFile);
-                    const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
-                    const baseLbl = c.title.replace(/ \((старт|финиш)\)$/, '');
-                    let match = null;
-                    if (c.savedCardRef && c.savedCardRef.box) {
-                        const b = c.savedCardRef.box;
-                        match = freshList.find((r) =>
-                            r.cardRef &&
-                            r.orient === c.orient &&
-                            (r.label === targetLbl || r.label === baseLbl) &&
-                            Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
-                            Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
-                            Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
-                            Math.abs(r.cardRef.box.y2 - b.y2) < 2
-                        );
-                    }
-                    if (!match) {
-                        match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
-                    }
-                    if (match) c.item = { cardRef: match.cardRef };
-                }
+                await resolveCardRefForSprite(c);
             }
             const blob = buildSelectedPdf(activeForPdf, '');
             if (!blob) return null;
@@ -2797,6 +2782,7 @@
                         if (cur < 99) {
                             existing.count = cur + 1;
                             existing.item = cardItem;
+                            existing.qr = cardItem.code || existing.qr || '';
                             existing.sourceFile = cardItem.sourceFile || existing.sourceFile;
                             changed = true;
                             if (existing.inPdf) needPdfRefresh = true;
@@ -2812,6 +2798,7 @@
                             pct: pctVal,
                             count: 1,
                             inPdf: false,
+                            qr: cardItem.code || '',
                             item: cardItem,
                             sourceFile: cardItem.sourceFile || '',
                             savedCardRef: cardItem.cardRef ? { pageId: cardItem.cardRef.pageId, box: cardItem.cardRef.box } : null,
@@ -3123,6 +3110,12 @@
         if (!buf) return Array.of();
         const freshRows = await parsePdf(buf, name, true);
         if (freshRows.length > 0) {
+            const cachedWithQr = parsedCache.get(name) || await getParsedDb(name);
+            if (Array.isArray(cachedWithQr) && cachedWithQr.length === freshRows.length) {
+                for (let i = 0; i < freshRows.length; i++) {
+                    if (!freshRows[i].qr && cachedWithQr[i].qr) freshRows[i].qr = cachedWithQr[i].qr;
+                }
+            }
             fileVectorsCache.set(name, freshRows);
         }
         return freshRows;
