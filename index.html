@@ -2368,7 +2368,8 @@
         let mobileRenderSeq = 0;
         let prevObserver = null;
         const hydrateCardItemRef = async (c) => {
-            if (!c || (c.item && c.item.cardRef)) return true;
+            if (!c) return false;
+            if (c.item && c.item.cardRef && pageCache.has(c.item.cardRef.pageId)) return true;
             if (!c.sourceFile) return false;
             const freshList = await ensurePageCacheForFile(c.sourceFile);
             const targetLbl = c.title.replace(/ \((старт|финиш)\)$/, ' - $1');
