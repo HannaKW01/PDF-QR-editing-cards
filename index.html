@@ -1264,56 +1264,202 @@
             }
         };
     };
-    const makePctInput = (initVal, title, onCommit) => {
-        const wrap = mk('div', {
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '1px',
-            background: '#1e1e26',
-            backgroundImage: 'linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a)',
-            backgroundSize: '4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px',
-            backgroundPosition: '0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%',
-            backgroundRepeat: 'no-repeat',
-            border: 'none', borderRadius: '0',
-            padding: '1px 3px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle'
-        }, { title });
-        const setCornersColor = (c) => {
-            wrap.style.backgroundImage = `linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c})`;
-        };
-        const inp = mk('input', {
-            width: `${Math.max(1, String(initVal).length)}ch`, minWidth: '1ch', maxWidth: '3ch',
-            background: 'transparent', border: 'none', outline: 'none', color: ACCENT,
-            fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', textAlign: 'right', padding: '0', margin: '0'
-        }, { type: 'text', inputMode: 'numeric', maxLength: 3, value: String(initVal) });
-        const pctSign = mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', userSelect: 'none' }, { textContent: '%' });
-        wrap.append(inp, pctSign);
-        const resize = () => { inp.style.width = `${Math.max(1, inp.value.length)}ch`; };
-        const commit = () => {
-            const digits = inp.value.replace(/[^\d]/g, '');
-            const num = digits === '' ? 100 : Math.max(50, Math.min(100, parseInt(digits, 10)));
-            inp.value = String(num);
-            resize();
-            if (onCommit) onCommit(num);
-        };
-        inp.onfocus = () => { setCornersColor(ACCENT); inp.select(); };
-        inp.onblur = () => { setCornersColor('#66667a'); commit(); };
-        inp.oninput = () => { inp.value = inp.value.replace(/[^\d]/g, '').slice(0, 3); resize(); };
-        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
-        wrap.onclick = () => inp.focus();
-        return { el: wrap, input: inp, getValue: () => parseInt(inp.value, 10) || 100, setValue: (v) => { inp.value = String(v); resize(); } };
+    const getBaseAxisMm = (box, orient) => {
+        if (!box) return 0;
+        const ptLen = orient === 'v' ? Math.max(0, box.x2 - box.x1) : Math.max(0, box.y2 - box.y1);
+        return ptLen * 25.4 / 72;
     };
-    const makePctBadge = (val) => {
-        const wrap = mk('div', {
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '1px',
+    const formatSizePairText = (pct, baseMm, orient) => {
+        const p = Math.max(50, Math.min(100, Math.round(Number(pct) || 100)));
+        if (!baseMm || baseMm <= 0) return `${p}%`;
+        const arrow = orient === 'v' ? '↔' : '↕';
+        const mm = Math.round(baseMm * (p / 100));
+        return `${p}% | ${arrow} ${mm} мм.`;
+    };
+    let activeSizePop = null;
+    const closeSizePopover = () => {
+        if (activeSizePop) {
+            activeSizePop.remove();
+            activeSizePop = null;
+        }
+    };
+    document.addEventListener('pointerdown', (e) => {
+        if (activeSizePop && !activeSizePop.contains(e.target)) closeSizePopover();
+    });
+    const openSizePopover = (anchorEl, initPct, getAxisInfo, onSave) => {
+        closeSizePopover();
+        const info = getAxisInfo ? getAxisInfo() : { baseMm: 0, orient: 'h' };
+        const baseMm = info.baseMm || 0;
+        const orient = info.orient || 'h';
+        const arrow = orient === 'v' ? '↔' : '↕';
+        let curPct = Math.max(50, Math.min(100, Math.round(Number(initPct) || 100)));
+        const pop = mk('div', {
+            position: 'fixed', zIndex: '9999', background: '#1e1e26',
+            border: `1px solid ${ACCENT}`, borderRadius: '8px', padding: '10px 12px',
+            boxShadow: '0 10px 28px rgba(0,0,0,0.75)', display: 'flex', flexDirection: 'column',
+            alignItems: 'center', gap: '8px', fontFamily: 'monospace', color: '#e6e6e6',
+            userSelect: 'none', minWidth: '126px'
+        });
+        pop.onpointerdown = (e) => e.stopPropagation();
+        const lblVal = mk('div', {
+            fontSize: '12px', fontWeight: '700', color: ACCENT, whiteSpace: 'nowrap', textAlign: 'center'
+        });
+        const sliderRow = mk('div', {
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', padding: '2px 0'
+        });
+        const sliderWrap = mk('div', {
+            width: '28px', height: '132px', display: 'flex', alignItems: 'center', justifyContent: 'center'
+        });
+        const slider = mk('input', {
+            width: '126px', height: '22px', transform: 'rotate(-90deg)',
+            accentColor: ACCENT, cursor: 'pointer', margin: '0'
+        }, { type: 'range', min: '50', max: '100', step: '1', value: String(curPct) });
+        sliderWrap.appendChild(slider);
+        const stepCol = mk('div', {
+            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px'
+        });
+        const mkStepBtn = (txt, delta) => {
+            const b = mk('button', {
+                width: '28px', height: '28px', padding: '0', background: '#25252e',
+                color: '#e6e6e6', border: '1px solid #444', borderRadius: '5px',
+                fontSize: '16px', fontWeight: '700', cursor: 'pointer', lineHeight: '1'
+            }, { type: 'button', textContent: txt });
+            b.onmouseenter = () => { b.style.borderColor = ACCENT; b.style.color = ACCENT; };
+            b.onmouseleave = () => { b.style.borderColor = '#444'; b.style.color = '#e6e6e6'; };
+            b.onclick = () => {
+                curPct = Math.max(50, Math.min(100, curPct + delta));
+                slider.value = String(curPct);
+                syncPop();
+            };
+            return b;
+        };
+        const btnPlus = mkStepBtn('+', 1);
+        const btnMinus = mkStepBtn('−', -1);
+        const pmBadge = mk('span', { fontSize: '11px', color: '#888' }, { textContent: '±' });
+        stepCol.append(btnPlus, pmBadge, btnMinus);
+        sliderRow.append(sliderWrap, stepCol);
+        const mmBtnsWrap = baseMm > 0 ? mk('div', {
+            display: 'flex', alignItems: 'center', gap: '6px'
+        }) : null;
+        if (mmBtnsWrap) {
+            const mkMmStep = (txt, dMm) => {
+                const b = mk('button', {
+                    padding: '2px 7px', height: '22px', background: '#16161c',
+                    color: '#ccc', border: '1px solid #444', borderRadius: '4px',
+                    fontSize: '11px', fontWeight: '700', cursor: 'pointer'
+                }, { type: 'button', textContent: txt, title: 'Шаг 1 мм.' });
+                b.onmouseenter = () => { b.style.borderColor = ACCENT; b.style.color = ACCENT; };
+                b.onmouseleave = () => { b.style.borderColor = '#444'; b.style.color = '#ccc'; };
+                b.onclick = () => {
+                    const curMm = Math.round(baseMm * (curPct / 100));
+                    const targetMm = curMm + dMm;
+                    const nextPct = Math.max(50, Math.min(100, Math.round((targetMm / baseMm) * 100)));
+                    curPct = nextPct;
+                    slider.value = String(curPct);
+                    syncPop();
+                };
+                return b;
+            };
+            mmBtnsWrap.append(mkMmStep('−1 мм', -1), mkMmStep('+1 мм', 1));
+        }
+        const saveBtn = mk('button', {
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            width: '100%', height: '28px', background: ACCENT, color: '#fff',
+            border: 'none', borderRadius: '5px', cursor: 'pointer'
+        }, { type: 'button', title: 'Сохранить' });
+        const saveSvg = svgEl('svg', { width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        saveSvg.append(
+            svgEl('path', { d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z' }),
+            svgEl('polyline', { points: '17 21 17 13 7 13 7 21' }),
+            svgEl('polyline', { points: '7 3 7 8 15 8' })
+        );
+        saveBtn.appendChild(saveSvg);
+        const syncPop = () => {
+            lblVal.textContent = baseMm > 0
+                ? `${curPct}% | ${arrow} ${Math.round(baseMm * (curPct / 100))} мм.`
+                : `${curPct}%`;
+        };
+        slider.oninput = () => {
+            curPct = Math.max(50, Math.min(100, parseInt(slider.value, 10) || 100));
+            syncPop();
+        };
+        saveBtn.onclick = () => {
+            closeSizePopover();
+            if (onSave) onSave(curPct);
+        };
+        syncPop();
+        pop.append(lblVal, sliderRow);
+        if (mmBtnsWrap) pop.appendChild(mmBtnsWrap);
+        pop.appendChild(saveBtn);
+        document.body.appendChild(pop);
+        activeSizePop = pop;
+        const aRect = anchorEl.getBoundingClientRect();
+        const pRect = pop.getBoundingClientRect();
+        let left = aRect.left + (aRect.width - pRect.width) / 2;
+        let top = aRect.bottom + 6;
+        if (left < 8) left = 8;
+        if (left + pRect.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - pRect.width - 8);
+        if (top + pRect.height > window.innerHeight - 8) top = Math.max(8, aRect.top - pRect.height - 6);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+    };
+    const makePctInput = (initVal, title, onCommit, getAxisInfo = null) => {
+        let curVal = Math.max(50, Math.min(100, Math.round(Number(initVal) || 100)));
+        const btn = mk('button', {
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             background: '#1e1e26',
             backgroundImage: 'linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a)',
             backgroundSize: '4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px',
             backgroundPosition: '0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%',
             backgroundRepeat: 'no-repeat',
             border: 'none', borderRadius: '0',
-            padding: '1px 3px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle', flexShrink: '0', userSelect: 'none'
-        });
-        const numSpan = mk('span', { color: '#9e9eb3', fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: String(val) });
-        const pctSign = mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '%' });
-        wrap.append(numSpan, pctSign);
+            padding: '1px 4px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle',
+            color: ACCENT, fontFamily: 'monospace', fontSize: '11px', fontWeight: '700',
+            cursor: 'pointer', whiteSpace: 'nowrap', lineHeight: '1'
+        }, { type: 'button', title });
+        const setCornersColor = (c) => {
+            btn.style.backgroundImage = `linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c})`;
+        };
+        const renderText = () => {
+            const info = getAxisInfo ? getAxisInfo() : null;
+            btn.textContent = info && info.baseMm > 0
+                ? formatSizePairText(curVal, info.baseMm, info.orient)
+                : `${curVal}%`;
+        };
+        renderText();
+        btn.onmouseenter = () => setCornersColor(ACCENT);
+        btn.onmouseleave = () => setCornersColor('#66667a');
+        btn.onclick = (e) => {
+            e.stopPropagation();
+            openSizePopover(btn, curVal, getAxisInfo, (nextVal) => {
+                curVal = nextVal;
+                renderText();
+                if (onCommit) onCommit(curVal);
+            });
+        };
+        return {
+            el: btn,
+            refresh: renderText,
+            getValue: () => curVal,
+            setValue: (v) => {
+                curVal = Math.max(50, Math.min(100, Math.round(Number(v) || 100)));
+                renderText();
+            }
+        };
+    };
+    const makePctBadge = (val, box = null, orient = 'h') => {
+        const baseMm = getBaseAxisMm(box, orient);
+        const wrap = mk('div', {
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            background: '#1e1e26',
+            backgroundImage: 'linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a)',
+            backgroundSize: '4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px',
+            backgroundPosition: '0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%',
+            backgroundRepeat: 'no-repeat',
+            border: 'none', borderRadius: '0',
+            padding: '1px 4px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle', flexShrink: '0',
+            userSelect: 'none', color: '#9e9eb3', fontFamily: 'monospace', fontSize: '11px', fontWeight: '700', lineHeight: '1', whiteSpace: 'nowrap'
+        }, { textContent: formatSizePairText(val, baseMm, orient) });
         return wrap;
     };
     const makeChkBox = (title, checkedInit, onChange) => {
@@ -1715,9 +1861,25 @@
             refreshAvailability();
         });
         cellOrient.appendChild(fltOrBtn.el);
+        const getFilterAxisInfo = () => {
+            const orM = savedFlt.orientMode || 'h';
+            if (orM === 'both') return { baseMm: 0, orient: 'h' };
+            let sampleBox = null;
+            for (let i = 0; i < pd.rows.length; i++) {
+                const pr = meta.parsedRows.at(i);
+                if (savedFlt.equips.size && !savedFlt.equips.has(pr.equip)) continue;
+                const p = pd.rows.at(i);
+                const cObj = (p.start && p.start[orM]) || (p.finish && p.finish[orM]);
+                if (cObj && cObj.cardRef && cObj.cardRef.box) {
+                    sampleBox = cObj.cardRef.box;
+                    break;
+                }
+            }
+            return { baseMm: getBaseAxisMm(sampleBox, orM), orient: orM };
+        };
         const fltPctCtrl = makePctInput(savedFlt.pctVal || 100, 'Размер карточек (50–100%)', (v) => {
             savedFlt.pctVal = v;
-        });
+        }, getFilterAxisInfo);
         cellPct.appendChild(fltPctCtrl.el);
         let availNumsOrdered = Array.of();
         let availNumsSet = new Set();
@@ -1976,6 +2138,7 @@
                 return tok.hasRange ? isRangeValid(tok.v1, tok.v2) : isSingleNumValid(tok.v1);
             });
             renderNumTokens();
+            if (fltPctCtrl && fltPctCtrl.refresh) fltPctCtrl.refresh();
         };
         clrBtn.onclick = () => {
             if (searchInp.value) {
@@ -2108,7 +2271,8 @@
                 const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
                 s.appendChild(en.orient === 'v' ? svgEl('rect', { x: '6', y: '3', width: '12', height: '18', rx: '2' }) : svgEl('rect', { x: '3', y: '6', width: '18', height: '12', rx: '2' }));
                 orWrap.appendChild(s);
-                cardWrap.append(orWrap, makePctBadge(en.pct || 100));
+                const boxRef = (en.item && en.item.cardRef && en.item.cardRef.box) || (en.savedCardRef && en.savedCardRef.box) || null;
+                cardWrap.append(orWrap, makePctBadge(en.pct || 100, boxRef, en.orient || 'h'));
                 tdName.appendChild(cardWrap);
                 let hoverActive = false;
                 const getOrRenderSprite = async () => {
@@ -2205,7 +2369,7 @@
                     orient,
                     vPct: prev ? prev.vPct : 100,
                     hPct: prev ? prev.hPct : 100,
-                    cb: null, orBtn: null, pctInp: null, plusBtn: null
+                    cb: null, orBtn: null, pctInp: null, pctCtrl: null, plusBtn: null
                 };
                 if (uiState) uiState.slots.set(k, sObj);
                 return sObj;
@@ -2243,6 +2407,7 @@
             if (!slotObj) return;
             const hasOrient = hasOrientCard(slotObj, slotSt.orient);
             if (slotSt.orBtn) slotSt.orBtn.setMode(slotSt.orient, hasOrient);
+            if (slotSt.pctCtrl && slotSt.pctCtrl.refresh) slotSt.pctCtrl.refresh();
             if (slotSt.cb) {
                 slotSt.cb.disabled = !hasOrient;
                 if (!hasOrient && slotSt.checked) {
@@ -2252,10 +2417,9 @@
             }
             if (slotSt.plusBtn) slotSt.plusBtn.setEnabled(hasOrient);
         };
-        const setInpVal = (inp, v) => {
-            if (!inp) return;
-            inp.value = String(v);
-            inp.style.width = `${Math.max(1, String(v).length)}ch`;
+        const setInpVal = (ctrl, v) => {
+            if (!ctrl) return;
+            if (ctrl.setValue) ctrl.setValue(v);
         };
         let prevTimer = null;
         if (!uiState.previewDom) {
@@ -3031,12 +3195,12 @@
         });
         mobMainBar.append(mobMainLbl, mainSpBtn.el);
         const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' }, { className: 'qr-main-xscroll' });
-        const hdrBar = mk('div', { width: '309px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
-        const hTbl = mk('table', { width: '298px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const hdrBar = mk('div', { width: '355px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
+        const hTbl = mk('table', { width: '344px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const cols = Array.of(
             { l: 'Ячейка', w: '96px' }, { l: '', w: '18px', side: 1, title: 'Сторона' },
             { cp: 1, w: '38px' },
-            { or: 1, w: '34px' }, { pct: 1, w: '44px', title: 'Размер' },
+            { or: 1, w: '34px' }, { pct: 1, w: '90px', title: 'Размер' },
             { chk: 1, w: '34px' }, { plus: 1, w: '34px' }
         );
         const hRow = mk('tr');
@@ -3108,8 +3272,8 @@
         });
         hTbl.appendChild(mk('thead')).appendChild(hRow);
         hdrBar.appendChild(hTbl);
-        const yScroll = mk('div', { width: '309px', flex: '1', minHeight: '0', overflowY: rows.length ? 'auto' : 'hidden', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
-        const tbl = mk('table', { width: '298px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const yScroll = mk('div', { width: '355px', flex: '1', minHeight: '0', overflowY: rows.length ? 'auto' : 'hidden', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
+        const tbl = mk('table', { width: '344px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const tbody = mk('tbody');
         const fillSlotCells = (tr, p, slotObj, slotSt, title, sideTag, isBottomRow) => {
             const bBot = isBottomRow ? '1px solid #333' : '1px solid #22222b';
@@ -3122,7 +3286,7 @@
             const tdB = { padding: '4px 4px', borderBottom: bBot, borderRight: '1px solid #333', textAlign: 'center', boxSizing: 'border-box' };
             const tdI = mk('td', { ...tdB, width: '38px' });
             const tdOr = mk('td', { ...tdB, width: '34px' });
-            const tdPct = mk('td', { ...tdB, width: '44px' }), tdChk = mk('td', { ...tdB, width: '34px' });
+            const tdPct = mk('td', { ...tdB, width: '90px' }), tdChk = mk('td', { ...tdB, width: '34px' });
             const tdPlus = mk('td', { ...tdB, width: '34px', borderRight: '1px solid #333' });
             if (slotObj) {
                 const preview = slotObj.v || slotObj.h;
@@ -3135,12 +3299,19 @@
                 });
                 slotSt.orBtn = orBtn;
                 tdOr.appendChild(orBtn.el);
+                const getSlotAxisInfo = () => {
+                    const useOrient = slotSt.orient === 'v' ? 'v' : (slotObj.h ? 'h' : 'v');
+                    const cardObj = slotObj[useOrient];
+                    const box = cardObj && cardObj.cardRef ? cardObj.cardRef.box : null;
+                    return { baseMm: getBaseAxisMm(box, useOrient), orient: useOrient };
+                };
                 const pctCtrl = makePctInput(slotSt.vPct, 'Размер карточки (50–100%)', (v) => {
                     slotSt.vPct = v;
                     slotSt.hPct = v;
                     updUi();
-                });
-                slotSt.pctInp = pctCtrl.input;
+                }, getSlotAxisInfo);
+                slotSt.pctInp = pctCtrl;
+                slotSt.pctCtrl = pctCtrl;
                 tdPct.appendChild(pctCtrl.el);
                 const cb = makeChkBox('Выбрать карточку', slotSt.checked, (chk) => { slotSt.checked = chk; updUi(); });
                 slotSt.cb = cb;
