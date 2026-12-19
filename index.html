@@ -842,44 +842,7 @@
                 }
             }
         }
-        const kidsOrder = Array.of();
-        const collectKids = (nodeId, seen = new Set()) => {
-            if (seen.has(nodeId)) return;
-            seen.add(nodeId);
-            const raw = getObjRaw(nodeId);
-            if (!raw) return;
-            if (/\/Type\s*\/Pages\b/.test(raw)) {
-                const km = raw.match(/\/Kids\s*\[([^\]]+)\]/);
-                if (km) {
-                    for (const rm of km[1].matchAll(/(\d+)\s+\d+\s+R/g)) {
-                        collectKids(parseInt(rm[1], 10), seen);
-                    }
-                }
-            } else if (/\/Type\s*\/Page\b(?!s)/.test(raw)) {
-                kidsOrder.push(nodeId);
-            }
-        };
-        for (const o of objs) {
-            const raw = getObjRaw(o.id);
-            if (raw && /\/Type\s*\/Catalog\b/.test(raw)) {
-                const pm = raw.match(/\/Pages\s*(\d+)\s+\d+\s+R/);
-                if (pm) collectKids(parseInt(pm[1], 10));
-                break;
-            }
-        }
-        const objChunkList = objs.map((o, i) => ({
-            id: o.id,
-            chunk: txt.slice(o.idx, i + 1 < objs.length ? objs.at(i + 1).idx : txt.length)
-        }));
-        if (kidsOrder.length) {
-            const orderMap = new Map(kidsOrder.map((id, idx) => [id, idx]));
-            objChunkList.sort((a, b) => {
-                const ia = orderMap.has(a.id) ? orderMap.get(a.id) : 999999;
-                const ib = orderMap.has(b.id) ? orderMap.get(b.id) : 999999;
-                return ia - ib;
-            });
-        }
-        const allPageChunks = objChunkList.map((x) => x.chunk).concat(extraChunks);
+        const allPageChunks = objs.map((o, i) => txt.slice(o.idx, i + 1 < objs.length ? objs.at(i + 1).idx : txt.length)).concat(extraChunks);
         const pageObjs = Array.of();
         for (const chunk of allPageChunks) {
             if (/\/Type\s*\/Page\b(?!s)/.test(chunk)) {
@@ -2482,11 +2445,48 @@
                 if (ok && c.sourceFile) missing.push(c);
             }
             if (!missing.length || !window.pdfjsLib) return;
+            const fileTextMapCache = new Map();
+            const findPdfJsPageForCard = async (fileName, pdfDoc, card) => {
+                if (!pdfDoc) return 1;
+                if (pdfDoc.numPages <= 1) return 1;
+                let pagesTextItems = fileTextMapCache.get(fileName);
+                if (!pagesTextItems) {
+                    pagesTextItems = Array.of();
+                    for (let p = 1; p <= pdfDoc.numPages; p++) {
+                        const pg = await pdfDoc.getPage(p);
+                        const tc = await pg.getTextContent();
+                        const items = (tc.items || []).map((it) => ({
+                            str: String(it.str || '').replace(/\s+/g, ''),
+                            x: it.transform ? it.transform[4] : 0,
+                            y: it.transform ? it.transform[5] : 0
+                        })).filter((it) => it.str);
+                        pagesTextItems.push({ pageNum: p, items });
+                    }
+                    fileTextMapCache.set(fileName, pagesTextItems);
+                }
+                const box = card.item.cardRef.box;
+                const cleanTitle = String(card.title || '').replace(/ \((старт|финиш)\)$/, '').replace(/[\.\s]/g, '').toUpperCase();
+                let bestPage = 1, bestScore = -1;
+                for (const ptInfo of pagesTextItems) {
+                    const inside = ptInfo.items.filter((it) =>
+                        it.x >= box.x1 - 4 && it.x <= box.x2 + 4 &&
+                        it.y >= box.y1 - 4 && it.y <= box.y2 + 4
+                    );
+                    if (!inside.length) continue;
+                    const joined = inside.map((it) => it.str).join('').replace(/[\.\s]/g, '').toUpperCase();
+                    let score = inside.length;
+                    if (cleanTitle && joined.includes(cleanTitle)) score += 100;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestPage = ptInfo.pageNum;
+                    }
+                }
+                return bestPage;
+            };
             const byFileAndPage = new Map();
             for (const c of missing) {
-                const ref = c.item.cardRef;
-                const cachedPage = pageCache.get(ref.pageId);
-                const pageNum = cachedPage && cachedPage.pageNum ? cachedPage.pageNum : 1;
+                const pdfDoc = await getSourcePdfDoc(c.sourceFile);
+                const pageNum = await findPdfJsPageForCard(c.sourceFile, pdfDoc, c);
                 const grpKey = `${c.sourceFile}||${pageNum}`;
                 if (!byFileAndPage.has(grpKey)) byFileAndPage.set(grpKey, { fileName: c.sourceFile, pageNum, cards: Array.of() });
                 byFileAndPage.get(grpKey).cards.push(c);
@@ -2506,7 +2506,7 @@
                     pageCv.height = Math.round(vp.height);
                     await page.render({ canvasContext: pageCv.getContext('2d'), viewport: vp }).promise;
                     if (seq !== null && seq !== mobileRenderSeq) return;
-                    pageEntry = { pageCv, viewBox: page.view };
+                    pageEntry = { pageCv };
                     renderedSourcePageCache.set(grpKey, pageEntry);
                 }
                 const { pageCv } = pageEntry;
