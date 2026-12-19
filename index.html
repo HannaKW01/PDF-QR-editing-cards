@@ -2512,6 +2512,10 @@
                     pageCv.height = Math.round(vp.height);
                     await page.render({ canvasContext: pageCv.getContext('2d'), viewport: vp }).promise;
                     if (seq !== null && seq !== mobileRenderSeq) return;
+                    if (renderedSourcePageCache.size >= 6) {
+                        const oldestKey = renderedSourcePageCache.keys().next().value;
+                        renderedSourcePageCache.delete(oldestKey);
+                    }
                     pageEntry = { pageCv, viewBox: page.view };
                     renderedSourcePageCache.set(grpKey, pageEntry);
                 }
@@ -2648,6 +2652,20 @@
             };
             updateActivePageLabel();
             const renderedPages = new Set();
+            const evictFarPages = (centerIdx) => {
+                if (!isMobile || renderedPages.size <= 8) return;
+                for (const rIdx of Array.from(renderedPages)) {
+                    if (Math.abs(rIdx - centerIdx) > 5) {
+                        renderedPages.delete(rIdx);
+                        const farCv = canvases[rIdx];
+                        if (farCv) {
+                            farCv.width = 1;
+                            farCv.height = 1;
+                            delete farCv.dataset.hasFrame;
+                        }
+                    }
+                }
+            };
             const drawSheetsBatch = async (indices) => {
                 const toRender = indices.filter((idx) => idx >= 0 && idx < pages.length && !renderedPages.has(idx));
                 if (!toRender.length) return;
@@ -2659,15 +2677,18 @@
                 }
                 await prepareCardSprites(Array.from(neededMap.values()), seq);
                 if (seq !== mobileRenderSeq) return;
-                for (const idx of toRender) {
+                for (let k = 0; k < toRender.length; k++) {
+                    const idx = toRender[k];
+                    if (seq !== mobileRenderSeq) return;
                     if (renderedPages.has(idx)) continue;
                     renderedPages.add(idx);
                     const cv = canvases[idx];
                     const pItems = pages[idx];
-                    const offCv = document.createElement('canvas');
-                    offCv.width = Math.round(pW * scale * dpr);
-                    offCv.height = Math.round(pH * scale * dpr);
-                    const ctx = offCv.getContext('2d');
+                    cv.style.width = `${Math.round(targetW)}px`;
+                    cv.style.height = `${estH}px`;
+                    cv.width = Math.round(pW * scale * dpr);
+                    cv.height = Math.round(pH * scale * dpr);
+                    const ctx = cv.getContext('2d');
                     ctx.scale(scale * dpr, scale * dpr);
                     ctx.fillStyle = '#fff';
                     ctx.fillRect(0, 0, pW, pH);
@@ -2680,12 +2701,11 @@
                         ctx.lineWidth = 0.75;
                         ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
-                    cv.style.width = `${Math.round(targetW)}px`;
-                    cv.style.height = `${estH}px`;
-                    cv.width = offCv.width;
-                    cv.height = offCv.height;
-                    cv.getContext('2d').drawImage(offCv, 0, 0);
                     cv.dataset.hasFrame = '1';
+                    evictFarPages(idx);
+                    if (k + 1 < toRender.length) {
+                        await new Promise((r) => requestAnimationFrame(r));
+                    }
                 }
             };
             const viewTop = wrap.scrollTop;
@@ -2694,7 +2714,7 @@
                 .filter((cv) => {
                     const top = cv.offsetTop;
                     const bot = top + (cv.offsetHeight || estH);
-                    return bot >= viewTop - 200 && top <= viewBottom + 200;
+                    return bot >= viewTop - 160 && top <= viewBottom + 160;
                 })
                 .map((cv) => parseInt(cv.dataset.pageIdx, 10));
             const initialIndices = visibleIndices.length ? visibleIndices : (canvases.length ? [0] : Array.of());
@@ -2711,7 +2731,7 @@
                     }
                 }
                 if (incoming.length) drawSheetsBatch(incoming);
-            }, { root: wrap, rootMargin: '400px 0px' });
+            }, { root: wrap, rootMargin: '180px 0px' });
             for (const cv of canvases) {
                 prevObserver.observe(cv);
             }
