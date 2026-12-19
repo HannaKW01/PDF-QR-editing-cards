@@ -26,6 +26,7 @@
     const STORE_NAME = 'pdfs';
     const CARDS_STORE = 'shop_cards';
     const PARSED_STORE = 'parsed_cache';
+    const PARSER_VER = 5;
     const LAST_SHOP_KEY = 'editing_cards_last_shop';
     const memStore = new Map();
     const memCardsStore = new Map();
@@ -109,13 +110,13 @@
             sourceFile: r.sourceFile || name
         }));
         try {
-            await dbOp(PARSED_STORE, 'readwrite', (st) => st.put({ name, rows: cleanRows, dbg: rows._dbg || null }));
+            await dbOp(PARSED_STORE, 'readwrite', (st) => st.put({ name, ver: PARSER_VER, rows: cleanRows, dbg: rows._dbg || null }));
         } catch (e) {}
     };
     const getParsedDb = async (name) => {
         try {
             const rec = await dbOp(PARSED_STORE, 'readonly', (st) => st.get(name));
-            if (rec && Array.isArray(rec.rows)) {
+            if (rec && rec.ver === PARSER_VER && Array.isArray(rec.rows)) {
                 const out = rec.rows;
                 if (rec.dbg) out._dbg = rec.dbg;
                 return out;
@@ -2508,16 +2509,15 @@
                     pageEntry = { pageCv, viewBox: page.view };
                     renderedSourcePageCache.set(grpKey, pageEntry);
                 }
-                const { pageCv, viewBox } = pageEntry;
-                const vbX1 = viewBox ? viewBox[0] : 0;
-                const vbY2 = viewBox ? viewBox[3] : (pageCv.height / renderScale);
+                const { pageCv } = pageEntry;
                 for (const c of grp.cards) {
                     const ref = c.item.cardRef;
                     const box = ref.box;
+                    const pageH = ref.pageH || (pageCv.height / renderScale);
                     const oW = Math.max(1, box.x2 - box.x1);
                     const oH = Math.max(1, box.y2 - box.y1);
-                    const sx = Math.max(0, Math.round((box.x1 - vbX1) * renderScale));
-                    const sy = Math.max(0, Math.round((vbY2 - box.y2) * renderScale));
+                    const sx = Math.max(0, Math.round(box.x1 * renderScale));
+                    const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale));
                     const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale)));
                     const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale)));
                     const sc = (c.pct || 100) / 100;
@@ -3170,9 +3170,18 @@
         const freshRows = await parsePdf(buf, name, true);
         if (freshRows.length > 0) {
             const cachedWithQr = parsedCache.get(name) || await getParsedDb(name);
-            if (Array.isArray(cachedWithQr) && cachedWithQr.length === freshRows.length) {
-                for (let i = 0; i < freshRows.length; i++) {
-                    if (!freshRows[i].qr && cachedWithQr[i].qr) freshRows[i].qr = cachedWithQr[i].qr;
+            if (Array.isArray(cachedWithQr)) {
+                for (const fr of freshRows) {
+                    if (fr.qr || !fr.cardRef) continue;
+                    const m = cachedWithQr.find((cr) =>
+                        cr.qr &&
+                        cr.orient === fr.orient &&
+                        cr.label === fr.label &&
+                        cr.cardRef &&
+                        Math.abs(cr.cardRef.box.x1 - fr.cardRef.box.x1) < 2 &&
+                        Math.abs(cr.cardRef.box.y1 - fr.cardRef.box.y1) < 2
+                    );
+                    if (m) fr.qr = m.qr;
                 }
             }
             fileVectorsCache.set(name, freshRows);
