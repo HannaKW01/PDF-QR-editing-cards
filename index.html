@@ -842,7 +842,44 @@
                 }
             }
         }
-        const allPageChunks = objs.map((o, i) => txt.slice(o.idx, i + 1 < objs.length ? objs.at(i + 1).idx : txt.length)).concat(extraChunks);
+        const kidsOrder = Array.of();
+        const collectKids = (nodeId, seen = new Set()) => {
+            if (seen.has(nodeId)) return;
+            seen.add(nodeId);
+            const raw = getObjRaw(nodeId);
+            if (!raw) return;
+            if (/\/Type\s*\/Pages\b/.test(raw)) {
+                const km = raw.match(/\/Kids\s*\[([^\]]+)\]/);
+                if (km) {
+                    for (const rm of km[1].matchAll(/(\d+)\s+\d+\s+R/g)) {
+                        collectKids(parseInt(rm[1], 10), seen);
+                    }
+                }
+            } else if (/\/Type\s*\/Page\b(?!s)/.test(raw)) {
+                kidsOrder.push(nodeId);
+            }
+        };
+        for (const o of objs) {
+            const raw = getObjRaw(o.id);
+            if (raw && /\/Type\s*\/Catalog\b/.test(raw)) {
+                const pm = raw.match(/\/Pages\s*(\d+)\s+\d+\s+R/);
+                if (pm) collectKids(parseInt(pm[1], 10));
+                break;
+            }
+        }
+        const objChunkList = objs.map((o, i) => ({
+            id: o.id,
+            chunk: txt.slice(o.idx, i + 1 < objs.length ? objs.at(i + 1).idx : txt.length)
+        }));
+        if (kidsOrder.length) {
+            const orderMap = new Map(kidsOrder.map((id, idx) => [id, idx]));
+            objChunkList.sort((a, b) => {
+                const ia = orderMap.has(a.id) ? orderMap.get(a.id) : 999999;
+                const ib = orderMap.has(b.id) ? orderMap.get(b.id) : 999999;
+                return ia - ib;
+            });
+        }
+        const allPageChunks = objChunkList.map((x) => x.chunk).concat(extraChunks);
         const pageObjs = Array.of();
         for (const chunk of allPageChunks) {
             if (/\/Type\s*\/Page\b(?!s)/.test(chunk)) {
@@ -2506,7 +2543,7 @@
                     pageCv.height = Math.round(vp.height);
                     await page.render({ canvasContext: pageCv.getContext('2d'), viewport: vp }).promise;
                     if (seq !== null && seq !== mobileRenderSeq) return;
-                    pageEntry = { pageCv };
+                    pageEntry = { pageCv, viewBox: page.view };
                     renderedSourcePageCache.set(grpKey, pageEntry);
                 }
                 const { pageCv } = pageEntry;
