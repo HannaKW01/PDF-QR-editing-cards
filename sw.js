@@ -1,4 +1,4 @@
-const CACHE_NAME = 'editing-cards-pdf-qr-2026.12.19.16.48';
+const CACHE_NAME = 'editing-cards-pdf-qr-2026.12.20.01.01';
 const ASSETS = [
     './',
     './index.html',
