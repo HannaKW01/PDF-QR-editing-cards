@@ -1494,7 +1494,7 @@
         const parsedRows = pd.rows.map((p) => parseProps(p.label));
         return { parsedRows };
     };
-    function createFilterTable(pd, meta, getRowOrientState, onApply, savedFlt, spoilerState) {
+    function createFilterTable(pd, meta, getRowOrientState, onApply, savedFlt, spoilerState, onClear) {
         const makePlusSvg = () => {
             const s = svgEl('svg', { width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.6', 'stroke-linecap': 'round' });
             s.append(svgEl('line', { x1: '12', y1: '5', x2: '12', y2: '19' }), svgEl('line', { x1: '5', y1: '12', x2: '19', y2: '12' }));
@@ -1995,6 +1995,7 @@
             for (const st of equipBtns.values()) st.active = false;
             for (const st of colorBtns.values()) st.active = false;
             for (const st of sideBtns.values()) st.active = false;
+            if (onClear) onClear();
             refreshAvailability();
         };
         appBtn.onclick = () => {
@@ -2212,7 +2213,7 @@
             return { s: makeSlotState(p.start, 'start'), f: makeSlotState(p.finish, 'finish') };
         });
         const allCbs = Array.of();
-        let hdrCb = null, hdrPlusBtn = null, selBox = null, hdrOrBtn = null;
+        let hdrCb = null, hdrPlusBtn = null, selBox = null, hdrOrBtn = null, hdrPctCtrl = null;
         const syncH = () => {
             const enList = allCbs.filter((c) => !c.disabled);
             if (!hdrCb) return;
@@ -2945,9 +2946,24 @@
                 f: hasOrientCard(p.finish, rSt.f.orient)
             };
         };
+        const onClear = () => {
+            if (hdrPctCtrl) hdrPctCtrl.setValue(100);
+            rows.forEach((p, i) => {
+                for (const [slot, sSt] of Array.of([p.start, st.at(i).s], [p.finish, st.at(i).f])) {
+                    if (!slot) continue;
+                    sSt.orient = 'h';
+                    sSt.vPct = 100;
+                    sSt.hPct = 100;
+                    setInpVal(sSt.pctInp, 100);
+                    sSt.checked = false;
+                    if (sSt.cb) sSt.cb.checked = false;
+                }
+            });
+            updUi(true);
+        };
         const fltBox = mk('div', { position: 'absolute', left: '0', top: '0', width: '609px', height: '212px', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-flt-box' });
         if (spoilers.filters) fltBox.classList.add('is-collapsed');
-        fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null, spoilers);
+        fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null, spoilers, onClear);
         fltBox.appendChild(fltCtrl.el);
         selBox = createSelectedBox(
             (cardId, checked) => {
@@ -3074,7 +3090,7 @@
                     return out.filter(Boolean).join('\n');
                 }));
             } else if (c.pct) {
-                th.appendChild(makePctInput(100, 'Размер: задать (50–100%) для всех строк', (v) => {
+                hdrPctCtrl = makePctInput(100, 'Размер: задать (50–100%) для всех строк', (v) => {
                     rows.forEach((p, i) => {
                         for (const [slot, sSt] of Array.of([p.start, st.at(i).s], [p.finish, st.at(i).f])) {
                             if (slot) {
@@ -3085,7 +3101,8 @@
                         }
                     });
                     updUi();
-                }).el);
+                });
+                th.appendChild(hdrPctCtrl.el);
             } else th.textContent = c.l;
             hRow.appendChild(th);
         });
