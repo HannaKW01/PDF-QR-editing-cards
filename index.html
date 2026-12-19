@@ -1387,7 +1387,11 @@
         });
         out.width = srcCv.width;
         out.height = srcCv.height;
-        out.getContext('2d').drawImage(srcCv, 0, 0);
+        const oCtx = out.getContext('2d');
+        oCtx.drawImage(srcCv, 0, 0);
+        oCtx.strokeStyle = '#000';
+        oCtx.lineWidth = Math.max(1.5, (srcCv.width / Math.max(1, ptW)) * 0.75);
+        oCtx.strokeRect(0, 0, out.width, out.height);
         return out;
     };
     const moveCardHoverTip = (x, y) => {
@@ -2536,9 +2540,6 @@
                     sCtx.fillStyle = '#fff';
                     sCtx.fillRect(0, 0, outW, outH);
                     sCtx.drawImage(pageCv, sx, sy, sw, sh, 0, 0, drawW, drawH);
-                    sCtx.strokeStyle = '#000';
-                    sCtx.lineWidth = Math.max(1, 0.75 * renderScale);
-                    sCtx.strokeRect(0, 0, outW, outH);
                     const key = getCardSpriteKey(c);
                     cardSpriteCache.set(key, sprite);
                     c.previewCanvas = sprite;
@@ -2674,11 +2675,10 @@
                         const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
                         if (sprite) {
                             ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
-                        } else {
-                            ctx.strokeStyle = '#000';
-                            ctx.lineWidth = 0.75;
-                            ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                         }
+                        ctx.strokeStyle = '#000';
+                        ctx.lineWidth = 0.75;
+                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
                     cv.style.width = `${Math.round(targetW)}px`;
                     cv.style.height = `${estH}px`;
