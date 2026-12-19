@@ -1269,12 +1269,35 @@
         const ptLen = orient === 'v' ? Math.max(0, box.x2 - box.x1) : Math.max(0, box.y2 - box.y1);
         return ptLen * 25.4 / 72;
     };
-    const formatSizePairText = (pct, baseMm, orient) => {
+    const buildPctNodes = (pct, numColor) => {
         const p = Math.max(50, Math.min(100, Math.round(Number(pct) || 100)));
-        if (!baseMm || baseMm <= 0) return `${p}%`;
-        const arrow = orient === 'v' ? '↔' : '↕';
+        const wrap = mk('span', { display: 'inline-flex', alignItems: 'center', gap: '1px', lineHeight: '1' });
+        wrap.append(
+            mk('span', { color: numColor, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: String(p) }),
+            mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '%' })
+        );
+        return wrap;
+    };
+    const buildMmNodes = (pct, baseMm, numColor) => {
+        const p = Math.max(50, Math.min(100, Math.round(Number(pct) || 100)));
         const mm = Math.round(baseMm * (p / 100));
-        return `${p}% | ${arrow} ${mm} мм.`;
+        const wrap = mk('span', { display: 'inline-flex', alignItems: 'center', gap: '1px', lineHeight: '1' });
+        wrap.append(
+            mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '↕' }),
+            mk('span', { color: numColor, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: String(mm) }),
+            mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: 'мм.' })
+        );
+        return wrap;
+    };
+    const renderSizePairInto = (targetEl, pct, baseMm, numColor) => {
+        targetEl.textContent = '';
+        targetEl.appendChild(buildPctNodes(pct, numColor));
+        if (baseMm && baseMm > 0) {
+            targetEl.append(
+                mk('span', { color: '#555', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1', margin: '0 2px' }, { textContent: '|' }),
+                buildMmNodes(pct, baseMm, numColor)
+            );
+        }
     };
     let activeSizePop = null;
     const closeSizePopover = () => {
@@ -1288,24 +1311,19 @@
     });
     const openSizePopover = (anchorEl, initPct, getAxisInfo, onSave) => {
         closeSizePopover();
-        const info = getAxisInfo ? getAxisInfo() : { baseMm: 0, orient: 'h' };
+        const info = getAxisInfo ? getAxisInfo() : { baseMm: 0 };
         const baseMm = info.baseMm || 0;
-        const orient = info.orient || 'h';
-        const arrow = orient === 'v' ? '↔' : '↕';
         let curPct = Math.max(50, Math.min(100, Math.round(Number(initPct) || 100)));
         const pop = mk('div', {
             position: 'fixed', zIndex: '9999', background: '#1e1e26',
-            border: `1px solid ${ACCENT}`, borderRadius: '8px', padding: '10px 12px',
+            border: `1px solid ${ACCENT}`, borderRadius: '8px', padding: '8px 10px',
             boxShadow: '0 10px 28px rgba(0,0,0,0.75)', display: 'flex', flexDirection: 'column',
-            alignItems: 'center', gap: '8px', fontFamily: 'monospace', color: '#e6e6e6',
-            userSelect: 'none', minWidth: '126px'
+            alignItems: 'center', gap: '8px', fontFamily: 'monospace',
+            userSelect: 'none', width: '74px', boxSizing: 'border-box'
         });
         pop.onpointerdown = (e) => e.stopPropagation();
-        const lblVal = mk('div', {
-            fontSize: '12px', fontWeight: '700', color: ACCENT, whiteSpace: 'nowrap', textAlign: 'center'
-        });
-        const sliderRow = mk('div', {
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', padding: '2px 0'
+        const topLabels = mk('div', {
+            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px'
         });
         const sliderWrap = mk('div', {
             width: '28px', height: '132px', display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -1315,59 +1333,12 @@
             accentColor: ACCENT, cursor: 'pointer', margin: '0'
         }, { type: 'range', min: '50', max: '100', step: '1', value: String(curPct) });
         sliderWrap.appendChild(slider);
-        const stepCol = mk('div', {
-            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px'
-        });
-        const mkStepBtn = (txt, delta) => {
-            const b = mk('button', {
-                width: '28px', height: '28px', padding: '0', background: '#25252e',
-                color: '#e6e6e6', border: '1px solid #444', borderRadius: '5px',
-                fontSize: '16px', fontWeight: '700', cursor: 'pointer', lineHeight: '1'
-            }, { type: 'button', textContent: txt });
-            b.onmouseenter = () => { b.style.borderColor = ACCENT; b.style.color = ACCENT; };
-            b.onmouseleave = () => { b.style.borderColor = '#444'; b.style.color = '#e6e6e6'; };
-            b.onclick = () => {
-                curPct = Math.max(50, Math.min(100, curPct + delta));
-                slider.value = String(curPct);
-                syncPop();
-            };
-            return b;
-        };
-        const btnPlus = mkStepBtn('+', 1);
-        const btnMinus = mkStepBtn('−', -1);
-        const pmBadge = mk('span', { fontSize: '11px', color: '#888' }, { textContent: '±' });
-        stepCol.append(btnPlus, pmBadge, btnMinus);
-        sliderRow.append(sliderWrap, stepCol);
-        const mmBtnsWrap = baseMm > 0 ? mk('div', {
-            display: 'flex', alignItems: 'center', gap: '6px'
-        }) : null;
-        if (mmBtnsWrap) {
-            const mkMmStep = (txt, dMm) => {
-                const b = mk('button', {
-                    padding: '2px 7px', height: '22px', background: '#16161c',
-                    color: '#ccc', border: '1px solid #444', borderRadius: '4px',
-                    fontSize: '11px', fontWeight: '700', cursor: 'pointer'
-                }, { type: 'button', textContent: txt, title: 'Шаг 1 мм.' });
-                b.onmouseenter = () => { b.style.borderColor = ACCENT; b.style.color = ACCENT; };
-                b.onmouseleave = () => { b.style.borderColor = '#444'; b.style.color = '#ccc'; };
-                b.onclick = () => {
-                    const curMm = Math.round(baseMm * (curPct / 100));
-                    const targetMm = curMm + dMm;
-                    const nextPct = Math.max(50, Math.min(100, Math.round((targetMm / baseMm) * 100)));
-                    curPct = nextPct;
-                    slider.value = String(curPct);
-                    syncPop();
-                };
-                return b;
-            };
-            mmBtnsWrap.append(mkMmStep('−1 мм', -1), mkMmStep('+1 мм', 1));
-        }
         const saveBtn = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            width: '100%', height: '28px', background: ACCENT, color: '#fff',
+            width: '100%', height: '26px', background: ACCENT, color: '#fff',
             border: 'none', borderRadius: '5px', cursor: 'pointer'
         }, { type: 'button', title: 'Сохранить' });
-        const saveSvg = svgEl('svg', { width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        const saveSvg = svgEl('svg', { width: '15', height: '15', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
         saveSvg.append(
             svgEl('path', { d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z' }),
             svgEl('polyline', { points: '17 21 17 13 7 13 7 21' }),
@@ -1375,9 +1346,9 @@
         );
         saveBtn.appendChild(saveSvg);
         const syncPop = () => {
-            lblVal.textContent = baseMm > 0
-                ? `${curPct}% | ${arrow} ${Math.round(baseMm * (curPct / 100))} мм.`
-                : `${curPct}%`;
+            topLabels.textContent = '';
+            topLabels.appendChild(buildPctNodes(curPct, ACCENT));
+            if (baseMm > 0) topLabels.appendChild(buildMmNodes(curPct, baseMm, ACCENT));
         };
         slider.oninput = () => {
             curPct = Math.max(50, Math.min(100, parseInt(slider.value, 10) || 100));
@@ -1388,9 +1359,7 @@
             if (onSave) onSave(curPct);
         };
         syncPop();
-        pop.append(lblVal, sliderRow);
-        if (mmBtnsWrap) pop.appendChild(mmBtnsWrap);
-        pop.appendChild(saveBtn);
+        pop.append(topLabels, sliderWrap, saveBtn);
         document.body.appendChild(pop);
         activeSizePop = pop;
         const aRect = anchorEl.getBoundingClientRect();
@@ -1414,17 +1383,14 @@
             backgroundRepeat: 'no-repeat',
             border: 'none', borderRadius: '0',
             padding: '1px 4px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle',
-            color: ACCENT, fontFamily: 'monospace', fontSize: '11px', fontWeight: '700',
-            cursor: 'pointer', whiteSpace: 'nowrap', lineHeight: '1'
+            cursor: 'pointer', whiteSpace: 'nowrap'
         }, { type: 'button', title });
         const setCornersColor = (c) => {
             btn.style.backgroundImage = `linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c})`;
         };
         const renderText = () => {
             const info = getAxisInfo ? getAxisInfo() : null;
-            btn.textContent = info && info.baseMm > 0
-                ? formatSizePairText(curVal, info.baseMm, info.orient)
-                : `${curVal}%`;
+            renderSizePairInto(btn, curVal, info ? info.baseMm : 0, ACCENT);
         };
         renderText();
         btn.onmouseenter = () => setCornersColor(ACCENT);
@@ -1458,8 +1424,9 @@
             backgroundRepeat: 'no-repeat',
             border: 'none', borderRadius: '0',
             padding: '1px 4px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle', flexShrink: '0',
-            userSelect: 'none', color: '#9e9eb3', fontFamily: 'monospace', fontSize: '11px', fontWeight: '700', lineHeight: '1', whiteSpace: 'nowrap'
-        }, { textContent: formatSizePairText(val, baseMm, orient) });
+            userSelect: 'none', whiteSpace: 'nowrap'
+        });
+        renderSizePairInto(wrap, val, baseMm, '#9e9eb3');
         return wrap;
     };
     const makeChkBox = (title, checkedInit, onChange) => {
@@ -2191,7 +2158,7 @@
         return { el: tbl, refreshAvailability };
     }
     function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery, spoilerState, onRequestCardSprite) {
-        const selW = mk('div', { position: 'absolute', left: '323px', top: '224px', bottom: '0', width: '286px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
+        const selW = mk('div', { position: 'absolute', left: '377px', top: '224px', bottom: '0', width: '340px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
         if (spoilerState && spoilerState.cards) selW.classList.add('is-collapsed');
         const mobTitleBar = mk('div', {
             display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
@@ -2203,8 +2170,8 @@
             selW.classList.toggle('is-collapsed', collapsed);
         });
         mobTitleBar.append(mobTitleLbl, spBtn.el);
-        const hdrBar = mk('div', { width: '284px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
-        const hTbl = mk('table', { width: '273px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const hdrBar = mk('div', { width: '338px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
+        const hTbl = mk('table', { width: '327px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const hRow = mk('tr');
         const thChk = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', verticalAlign: 'middle', boxSizing: 'border-box' });
         const allChk = makeChkBox('Добавить все карточки в PDF', false, (chk) => {
@@ -2212,7 +2179,7 @@
         });
         allChk.disabled = true;
         thChk.appendChild(allChk);
-        const thCard = mk('th', { width: '171px', background: '#25252e', color: ACCENT, padding: '5px 8px', textAlign: 'left', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Карточка' });
+        const thCard = mk('th', { width: '225px', background: '#25252e', color: ACCENT, padding: '5px 8px', textAlign: 'left', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Карточка' });
         const thQty = mk('th', { width: '34px', background: '#25252e', color: ACCENT, padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Шт.', title: 'Количество карточек (макс. 99)' });
         const thDel = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' });
         thDel.appendChild(makeTrashBtn('Удалить все сохранённые карточки', () => {
@@ -2221,8 +2188,8 @@
         hRow.append(thChk, thCard, thQty, thDel);
         hTbl.appendChild(mk('thead')).appendChild(hRow);
         hdrBar.appendChild(hTbl);
-        const yScroll = mk('div', { width: '284px', flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
-        const tbl = mk('table', { width: '273px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const yScroll = mk('div', { width: '338px', flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
+        const tbl = mk('table', { width: '327px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const tbody = mk('tbody');
         tbl.appendChild(tbody);
         yScroll.appendChild(tbl);
@@ -2259,7 +2226,7 @@
                     baseTitle = baseTitle.slice(0, -8);
                     sideChar = 'R';
                 }
-                const tdName = mk('td', { width: '171px', padding: '4px 6px 4px 8px', borderBottom: '1px solid #333', borderRight: '1px solid #333', color: '#9e9eb3', fontWeight: '700', verticalAlign: 'middle', boxSizing: 'border-box', cursor: 'pointer' });
+                const tdName = mk('td', { width: '225px', padding: '4px 6px 4px 8px', borderBottom: '1px solid #333', borderRight: '1px solid #333', color: '#9e9eb3', fontWeight: '700', verticalAlign: 'middle', boxSizing: 'border-box', cursor: 'pointer' });
                 const cardWrap = mk('div', { display: 'flex', alignItems: 'center', gap: '5px', width: '100%' });
                 const nameSpan = mk('span', { flex: '1', minWidth: '0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'left' }, { textContent: baseTitle });
                 cardWrap.appendChild(nameSpan);
@@ -3125,7 +3092,7 @@
             });
             updUi(true);
         };
-        const fltBox = mk('div', { position: 'absolute', left: '0', top: '0', width: '609px', height: '212px', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-flt-box' });
+        const fltBox = mk('div', { position: 'absolute', left: '0', top: '0', width: '717px', height: '212px', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-flt-box' });
         if (spoilers.filters) fltBox.classList.add('is-collapsed');
         fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null, spoilers, onClear);
         fltBox.appendChild(fltCtrl.el);
@@ -3182,7 +3149,7 @@
                 return cardEntry.previewCanvas || cardSpriteCache.get(getCardSpriteKey(cardEntry)) || null;
             }
         );
-        const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '311px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
+        const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '365px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
         if (spoilers.main) outerBox.classList.add('is-collapsed');
         const mobMainBar = mk('div', {
             display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
@@ -3195,12 +3162,12 @@
         });
         mobMainBar.append(mobMainLbl, mainSpBtn.el);
         const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' }, { className: 'qr-main-xscroll' });
-        const hdrBar = mk('div', { width: '355px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
-        const hTbl = mk('table', { width: '344px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const hdrBar = mk('div', { width: '363px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
+        const hTbl = mk('table', { width: '352px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const cols = Array.of(
             { l: 'Ячейка', w: '96px' }, { l: '', w: '18px', side: 1, title: 'Сторона' },
             { cp: 1, w: '38px' },
-            { or: 1, w: '34px' }, { pct: 1, w: '90px', title: 'Размер' },
+            { or: 1, w: '34px' }, { pct: 1, w: '98px', title: 'Размер' },
             { chk: 1, w: '34px' }, { plus: 1, w: '34px' }
         );
         const hRow = mk('tr');
@@ -3272,8 +3239,8 @@
         });
         hTbl.appendChild(mk('thead')).appendChild(hRow);
         hdrBar.appendChild(hTbl);
-        const yScroll = mk('div', { width: '355px', flex: '1', minHeight: '0', overflowY: rows.length ? 'auto' : 'hidden', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
-        const tbl = mk('table', { width: '344px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const yScroll = mk('div', { width: '363px', flex: '1', minHeight: '0', overflowY: rows.length ? 'auto' : 'hidden', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
+        const tbl = mk('table', { width: '352px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const tbody = mk('tbody');
         const fillSlotCells = (tr, p, slotObj, slotSt, title, sideTag, isBottomRow) => {
             const bBot = isBottomRow ? '1px solid #333' : '1px solid #22222b';
@@ -3286,7 +3253,7 @@
             const tdB = { padding: '4px 4px', borderBottom: bBot, borderRight: '1px solid #333', textAlign: 'center', boxSizing: 'border-box' };
             const tdI = mk('td', { ...tdB, width: '38px' });
             const tdOr = mk('td', { ...tdB, width: '34px' });
-            const tdPct = mk('td', { ...tdB, width: '90px' }), tdChk = mk('td', { ...tdB, width: '34px' });
+            const tdPct = mk('td', { ...tdB, width: '98px' }), tdChk = mk('td', { ...tdB, width: '34px' });
             const tdPlus = mk('td', { ...tdB, width: '34px', borderRight: '1px solid #333' });
             if (slotObj) {
                 const preview = slotObj.v || slotObj.h;
@@ -3299,12 +3266,11 @@
                 });
                 slotSt.orBtn = orBtn;
                 tdOr.appendChild(orBtn.el);
-                const getSlotAxisInfo = () => {
-                    const useOrient = slotSt.orient === 'v' ? 'v' : (slotObj.h ? 'h' : 'v');
-                    const cardObj = slotObj[useOrient];
-                    const box = cardObj && cardObj.cardRef ? cardObj.cardRef.box : null;
-                    return { baseMm: getBaseAxisMm(box, useOrient), orient: useOrient };
-                };
+                const fixedOrient = slotObj.h ? 'h' : 'v';
+                const fixedCardObj = slotObj[fixedOrient];
+                const fixedBox = fixedCardObj && fixedCardObj.cardRef ? fixedCardObj.cardRef.box : null;
+                const fixedBaseMm = getBaseAxisMm(fixedBox, fixedOrient);
+                const getSlotAxisInfo = () => ({ baseMm: fixedBaseMm, orient: fixedOrient });
                 const pctCtrl = makePctInput(slotSt.vPct, 'Размер карточки (50–100%)', (v) => {
                     slotSt.vPct = v;
                     slotSt.hPct = v;
@@ -3730,7 +3696,7 @@
         shopUiState.searchQuery = '';
         const getSearchQuery = () => shopUiState.searchQuery || '';
         const workspace = mk('div', { position: 'relative', flex: '1', minHeight: '0', display: 'flex', gap: '12px', overflow: 'hidden' }, { className: 'qr-workspace' });
-        const leftHost = mk('div', { width: '609px', flexShrink: '0', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-left-host' });
+        const leftHost = mk('div', { width: '717px', flexShrink: '0', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-left-host' });
         const rightHost = mk('div', { flex: '1', minWidth: '280px', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-right-host' });
         const loaderOv = mk('div', {
             display: 'none', position: 'absolute', inset: '0', background: 'rgba(18, 18, 22, 0.82)',
