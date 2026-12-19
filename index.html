@@ -910,34 +910,6 @@
                 if (cIds.length) pageObjs.push({ w, h, cIds, resBody });
             }
         }
-                const mb = chunk.match(/\/MediaBox\s*\[\s*([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s*\]/);
-                const w = mb ? parseFloat(mb.at(3)) - parseFloat(mb.at(1)) : 595;
-                const h = mb ? parseFloat(mb.at(4)) - parseFloat(mb.at(2)) : 842;
-                let resBody = fallbackResBody;
-                const rMatch = chunk.match(/\/Resources\s*(\d+)\s+\d+\s+R/);
-                if (rMatch) {
-                    const rRaw = getObjRaw(parseInt(rMatch[1], 10));
-                    if (rRaw && rRaw.includes('<<')) {
-                        resBody = resolveRes(extractDict(rRaw, rRaw.indexOf('<<')));
-                    }
-                } else {
-                    const rInline = chunk.indexOf('/Resources');
-                    if (rInline !== -1) {
-                        const dStart = chunk.indexOf('<<', rInline);
-                        if (dStart !== -1) resBody = resolveRes(extractDict(chunk, dStart));
-                    }
-                }
-                const cIds = Array.of();
-                const cmArr = chunk.match(/\/Contents\s*\[([^\]]+)\]/);
-                if (cmArr) {
-                    for (const rm of cmArr.at(1).matchAll(/(\d+)\s+\d+\s+R/g)) cIds.push(parseInt(rm.at(1), 10));
-                } else {
-                    const cmSingle = chunk.match(/\/Contents\s*(\d+)\s+\d+\s+R/);
-                    if (cmSingle) cIds.push(parseInt(cmSingle.at(1), 10));
-                }
-                if (cIds.length) pageObjs.push({ w, h, cIds, resBody });
-            }
-        }
         const getDecodedStream = async (id) => {
             const obj = objs.find((x) => x.id === id);
             if (!obj) return null;
