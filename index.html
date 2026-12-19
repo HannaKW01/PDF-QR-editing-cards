@@ -2953,6 +2953,7 @@
             (cardId) => {
                 if (!uiState) return;
                 const target = uiState.savedCards.find((c) => c.id === cardId);
+                if (target) cardSpriteCache.delete(getCardSpriteKey(target));
                 const wasInPdf = Boolean(target && target.inPdf);
                 uiState.savedCards = uiState.savedCards.filter((c) => c.id !== cardId);
                 saveShopCards(activeShop, uiState.savedCards);
@@ -2962,6 +2963,7 @@
                 if (!uiState || !uiState.savedCards.length) return;
                 const hadInPdf = uiState.savedCards.some((c) => c.inPdf);
                 uiState.savedCards = Array.of();
+                cardSpriteCache.clear();
                 saveShopCards(activeShop, uiState.savedCards);
                 refreshSavedCardsUi(hadInPdf);
             },
@@ -3619,6 +3621,14 @@
                     if (!rec || !rec.buf || !rec.buf.byteLength) continue;
                     memStore.set(fn, rec);
                     const part = await loadAndParseByName(fn);
+                    if (part.length > 0 && (!part[0].cardRef || !pageCache.has(part[0].cardRef.pageId))) {
+                        const fresh = await ensurePageCacheForFile(fn);
+                        if (fresh.length === part.length) {
+                            for (let k = 0; k < part.length; k++) {
+                                part[k].cardRef = fresh[k].cardRef;
+                            }
+                        }
+                    }
                     if (part._dbg) {
                         sPages += part._dbg.pages;
                         sTxt += part._dbg.texts;
