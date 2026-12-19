@@ -841,10 +841,75 @@
                 }
             }
         }
-        const allPageChunks = objs.map((o, i) => txt.slice(o.idx, i + 1 < objs.length ? objs.at(i + 1).idx : txt.length)).concat(extraChunks);
+        const kidsOrder = Array.of();
+        const collectKids = (nodeId, seen = new Set()) => {
+            if (seen.has(nodeId)) return;
+            seen.add(nodeId);
+            const raw = getObjRaw(nodeId);
+            if (!raw) return;
+            if (/\/Type\s*\/Pages\b/.test(raw)) {
+                const km = raw.match(/\/Kids\s*\[([^\]]+)\]/);
+                if (km) {
+                    for (const rm of km[1].matchAll(/(\d+)\s+\d+\s+R/g)) {
+                        collectKids(parseInt(rm[1], 10), seen);
+                    }
+                }
+            } else if (/\/Type\s*\/Page\b(?!s)/.test(raw)) {
+                kidsOrder.push(nodeId);
+            }
+        };
+        for (const o of objs) {
+            const raw = getObjRaw(o.id);
+            if (raw && /\/Type\s*\/Catalog\b/.test(raw)) {
+                const pm = raw.match(/\/Pages\s*(\d+)\s+\d+\s+R/);
+                if (pm) collectKids(parseInt(pm[1], 10));
+                break;
+            }
+        }
+        const objChunkList = objs.map((o, i) => ({
+            id: o.id,
+            chunk: txt.slice(o.idx, i + 1 < objs.length ? objs.at(i + 1).idx : txt.length)
+        }));
+        if (kidsOrder.length) {
+            const orderMap = new Map(kidsOrder.map((id, idx) => [id, idx]));
+            objChunkList.sort((a, b) => {
+                const ia = orderMap.has(a.id) ? orderMap.get(a.id) : 999999;
+                const ib = orderMap.has(b.id) ? orderMap.get(b.id) : 999999;
+                return ia - ib;
+            });
+        }
+        const allPageChunks = objChunkList.map((x) => x.chunk).concat(extraChunks);
         const pageObjs = Array.of();
         for (const chunk of allPageChunks) {
             if (/\/Type\s*\/Page\b(?!s)/.test(chunk)) {
+                const mb = chunk.match(/\/MediaBox\s*\[\s*([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s*\]/);
+                const w = mb ? parseFloat(mb.at(3)) - parseFloat(mb.at(1)) : 595;
+                const h = mb ? parseFloat(mb.at(4)) - parseFloat(mb.at(2)) : 842;
+                let resBody = fallbackResBody;
+                const rMatch = chunk.match(/\/Resources\s*(\d+)\s+\d+\s+R/);
+                if (rMatch) {
+                    const rRaw = getObjRaw(parseInt(rMatch[1], 10));
+                    if (rRaw && rRaw.includes('<<')) {
+                        resBody = resolveRes(extractDict(rRaw, rRaw.indexOf('<<')));
+                    }
+                } else {
+                    const rInline = chunk.indexOf('/Resources');
+                    if (rInline !== -1) {
+                        const dStart = chunk.indexOf('<<', rInline);
+                        if (dStart !== -1) resBody = resolveRes(extractDict(chunk, dStart));
+                    }
+                }
+                const cIds = Array.of();
+                const cmArr = chunk.match(/\/Contents\s*\[([^\]]+)\]/);
+                if (cmArr) {
+                    for (const rm of cmArr.at(1).matchAll(/(\d+)\s+\d+\s+R/g)) cIds.push(parseInt(rm.at(1), 10));
+                } else {
+                    const cmSingle = chunk.match(/\/Contents\s*(\d+)\s+\d+\s+R/);
+                    if (cmSingle) cIds.push(parseInt(cmSingle.at(1), 10));
+                }
+                if (cIds.length) pageObjs.push({ w, h, cIds, resBody });
+            }
+        }
                 const mb = chunk.match(/\/MediaBox\s*\[\s*([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s*\]/);
                 const w = mb ? parseFloat(mb.at(3)) - parseFloat(mb.at(1)) : 595;
                 const h = mb ? parseFloat(mb.at(4)) - parseFloat(mb.at(2)) : 842;
@@ -2407,12 +2472,13 @@
                 if (qrCode) {
                     match = freshList.find((r) => r.cardRef && r.orient === c.orient && r.qr === qrCode);
                 }
+                const normLbl = (s) => String(s || '').replace(/[\.\s-]/g, '').toLowerCase();
                 if (!match && c.savedCardRef && c.savedCardRef.box) {
                     const b = c.savedCardRef.box;
                     match = freshList.find((r) =>
                         r.cardRef &&
                         r.orient === c.orient &&
-                        (r.label === targetLbl || r.label === baseLbl) &&
+                        (normLbl(r.label) === normLbl(targetLbl) || normLbl(r.label) === normLbl(baseLbl)) &&
                         Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
                         Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
                         Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
@@ -2420,7 +2486,7 @@
                     );
                 }
                 if (!match) {
-                    match = freshList.find((r) => r.cardRef && r.orient === c.orient && (r.label === targetLbl || r.label === baseLbl));
+                    match = freshList.find((r) => r.cardRef && r.orient === c.orient && (normLbl(r.label) === normLbl(targetLbl) || normLbl(r.label) === normLbl(baseLbl)));
                 }
                 if (match) {
                     c.sourceFile = fn;
