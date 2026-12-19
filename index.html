@@ -26,7 +26,7 @@
     const STORE_NAME = 'pdfs';
     const CARDS_STORE = 'shop_cards';
     const PARSED_STORE = 'parsed_cache';
-    const PARSER_VER = 5;
+    const PARSER_VER = 6;
     const LAST_SHOP_KEY = 'editing_cards_last_shop';
     const memStore = new Map();
     const memCardsStore = new Map();
@@ -145,6 +145,7 @@
             sourceFile: c.sourceFile || '',
             savedCardRef: c.item && c.item.cardRef ? {
                 pageId: c.item.cardRef.pageId,
+                pageNum: c.item.cardRef.pageNum || 1,
                 box: c.item.cardRef.box
             } : (c.savedCardRef || null)
         }));
@@ -282,7 +283,7 @@
         }
         return new TextDecoder('windows-1251').decode(b).replace(/\u0000/g, '');
     };
-    const parseContent = (str, w, h, pageId, sourceFile, xobjImages = new Map(), dbgStats = null, cmap = null) => {
+    const parseContent = (str, w, h, pageId, sourceFile, xobjImages = new Map(), dbgStats = null, cmap = null, pageNum = 1) => {
         const toks = parseOps(str), stk = Array.of(), gStk = Array.of();
         let ctm = Array.of(1, 0, 0, 1, 0, 0), tm = Array.of(1, 0, 0, 1, 0, 0), fs = 12, inT = false;
         let path = Array.of(), cx = 0, cy = 0, sx = 0, sy = 0;
@@ -463,7 +464,7 @@
                     label: fullLbl,
                     orient,
                     cl,
-                    cardRef: { pageId, box: { x1: sb.x1, y1: sb.y1, x2: sb.x2, y2: sb.y2 }, pageW: w, pageH: h },
+                    cardRef: { pageId, pageNum, box: { x1: sb.x1, y1: sb.y1, x2: sb.x2, y2: sb.y2 }, pageW: w, pageH: h },
                     sourceFile
                 };
             }).filter(Boolean);
@@ -1001,7 +1002,7 @@
                 getObjBytes
             });
             const dbgStats = { texts: 0, paths: 0, imgs: 0 };
-            const foundItems = parseContent(fullStream, pObj.w, pObj.h, pageId, fileName, xobjImages, dbgStats, cmap);
+            const foundItems = parseContent(fullStream, pObj.w, pObj.h, pageId, fileName, xobjImages, dbgStats, cmap, pageIdxInFile);
             dbgTexts += dbgStats.texts;
             dbgPaths += dbgStats.paths;
             dbgImgs += dbgStats.imgs;
@@ -2448,10 +2449,11 @@
                 const normLbl = (s) => String(s || '').replace(/[\.\s-]/g, '').toLowerCase();
                 if (!match && c.savedCardRef && c.savedCardRef.box) {
                     const b = c.savedCardRef.box;
+                    const savedPg = c.savedCardRef.pageNum || 0;
                     match = freshList.find((r) =>
                         r.cardRef &&
                         r.orient === c.orient &&
-                        (normLbl(r.label) === normLbl(targetLbl) || normLbl(r.label) === normLbl(baseLbl)) &&
+                        (!savedPg || (r.cardRef.pageNum || 1) === savedPg) &&
                         Math.abs(r.cardRef.box.x1 - b.x1) < 2 &&
                         Math.abs(r.cardRef.box.y1 - b.y1) < 2 &&
                         Math.abs(r.cardRef.box.x2 - b.x2) < 2 &&
@@ -2860,7 +2862,7 @@
                             qr: cardItem.code || '',
                             item: cardItem,
                             sourceFile: cardItem.sourceFile || '',
-                            savedCardRef: cardItem.cardRef ? { pageId: cardItem.cardRef.pageId, box: cardItem.cardRef.box } : null,
+                            savedCardRef: cardItem.cardRef ? { pageId: cardItem.cardRef.pageId, pageNum: cardItem.cardRef.pageNum || 1, box: cardItem.cardRef.box } : null,
                             previewCanvas: null
                         };
                         if (cardSpriteCache.has(getCardSpriteKey(newEntry))) {
@@ -3176,8 +3178,8 @@
                     const m = cachedWithQr.find((cr) =>
                         cr.qr &&
                         cr.orient === fr.orient &&
-                        cr.label === fr.label &&
                         cr.cardRef &&
+                        (cr.cardRef.pageNum || 1) === (fr.cardRef.pageNum || 1) &&
                         Math.abs(cr.cardRef.box.x1 - fr.cardRef.box.x1) < 2 &&
                         Math.abs(cr.cardRef.box.y1 - fr.cardRef.box.y1) < 2
                     );
