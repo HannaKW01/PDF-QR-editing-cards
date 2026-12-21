@@ -1301,18 +1301,25 @@
         }
     };
     let activeSizePop = null;
+    let activeSizePopCleanup = null;
     const closeSizePopover = () => {
         if (activeSizePop) {
             activeSizePop.remove();
             activeSizePop = null;
             document.body.style.overflow = window.innerWidth <= 900 ? '' : 'hidden';
         }
+        if (activeSizePopCleanup) {
+            const fn = activeSizePopCleanup;
+            activeSizePopCleanup = null;
+            fn();
+        }
     };
     document.addEventListener('pointerdown', (e) => {
         if (activeSizePop && !activeSizePop.contains(e.target)) closeSizePopover();
     });
-    const openSizePopover = (anchorEl, initPct, getAxisInfo, onSave) => {
+    const openSizePopover = (anchorEl, initPct, getAxisInfo, onSave, onClose = null) => {
         closeSizePopover();
+        activeSizePopCleanup = onClose;
         const info = getAxisInfo ? getAxisInfo() : { baseMm: BASE_CARD_MM };
         const baseMm = info && info.baseMm > 0 ? info.baseMm : BASE_CARD_MM;
         let curPct = Math.max(50, Math.min(100, Math.round(Number(initPct) || 100)));
@@ -1322,15 +1329,16 @@
             border: `1px solid ${ACCENT}`, borderRadius: '8px', padding: '8px',
             boxShadow: '0 10px 28px rgba(0,0,0,0.75)', display: 'flex', flexDirection: 'column',
             alignItems: 'center', gap: '8px', fontFamily: 'monospace',
-            userSelect: 'none', touchAction: 'none', boxSizing: 'border-box'
+            userSelect: 'none', touchAction: 'none', width: '110px', boxSizing: 'border-box'
         });
         pop.onpointerdown = (e) => e.stopPropagation();
         pop.ontouchmove = (e) => { e.preventDefault(); e.stopPropagation(); };
         const mainRow = mk('div', {
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px'
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%'
         });
         const leftCol = mk('div', {
-            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '5px', minWidth: '58px'
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+            gap: '5px', width: '62px', flexShrink: '0'
         });
         const makeStepIconBtn = (isPlus, delta) => {
             const b = mk('button', {
@@ -1436,33 +1444,46 @@
     };
     const makePctInput = (initVal, title, onCommit, getAxisInfo = null) => {
         let curVal = Math.max(50, Math.min(100, Math.round(Number(initVal) || 100)));
+        let isOpen = false;
         const btn = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             background: '#1e1e26',
-            backgroundImage: 'linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a)',
-            backgroundSize: '4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px',
-            backgroundPosition: '0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%',
-            backgroundRepeat: 'no-repeat',
-            border: 'none', borderRadius: '0',
+            border: '1px solid transparent', borderRadius: '0',
             padding: '1px 4px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle',
             cursor: 'pointer', whiteSpace: 'nowrap'
         }, { type: 'button', title });
-        const setCornersColor = (c) => {
-            btn.style.backgroundImage = `linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c})`;
+        const applyBorderStyle = (hovered = false) => {
+            if (isOpen) {
+                btn.style.backgroundImage = 'none';
+                btn.style.border = `1px solid ${ACCENT}`;
+            } else {
+                const c = hovered ? ACCENT : '#66667a';
+                btn.style.border = '1px solid transparent';
+                btn.style.backgroundImage = `linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c})`;
+                btn.style.backgroundSize = '4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px';
+                btn.style.backgroundPosition = '0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%';
+                btn.style.backgroundRepeat = 'no-repeat';
+            }
         };
+        applyBorderStyle(false);
         const renderText = () => {
             const info = getAxisInfo ? getAxisInfo() : null;
             renderSizePairInto(btn, curVal, info ? info.baseMm : 0, ACCENT);
         };
         renderText();
-        btn.onmouseenter = () => setCornersColor(ACCENT);
-        btn.onmouseleave = () => setCornersColor('#66667a');
+        btn.onmouseenter = () => { if (!isOpen) applyBorderStyle(true); };
+        btn.onmouseleave = () => { if (!isOpen) applyBorderStyle(false); };
         btn.onclick = (e) => {
             e.stopPropagation();
+            isOpen = true;
+            applyBorderStyle(false);
             openSizePopover(btn, curVal, getAxisInfo, (nextVal) => {
                 curVal = nextVal;
                 renderText();
                 if (onCommit) onCommit(curVal);
+            }, () => {
+                isOpen = false;
+                applyBorderStyle(false);
             });
         };
         return {
