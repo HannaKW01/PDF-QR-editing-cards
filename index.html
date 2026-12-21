@@ -40,10 +40,19 @@
         const b = ref.box;
         return `${card.title}||${card.sourceFile || ''}||${card.orient}||${card.pct || 100}||${b.x1.toFixed(1)}_${b.y1.toFixed(1)}_${b.x2.toFixed(1)}_${b.y2.toFixed(1)}`;
     };
+    const BASE_CARD_MM = 25;
+    const BASE_CARD_PT = BASE_CARD_MM * 72 / 25.4;
+    const getCardScale = (ref, pct) => {
+        if (!ref || !ref.box) return (pct || 100) / 100;
+        const oW = Math.max(1, ref.box.x2 - ref.box.x1);
+        const oH = Math.max(1, ref.box.y2 - ref.box.y1);
+        const baseAxisPt = oW > oH ? oH : oW;
+        return (BASE_CARD_PT / baseAxisPt) * ((pct || 100) / 100);
+    };
     const getCardSizeMmText = (card) => {
         const ref = (card.item && card.item.cardRef) || card.savedCardRef;
         if (!ref || !ref.box) return '';
-        const sc = (card.pct || 100) / 100;
+        const sc = getCardScale(ref, card.pct);
         const wMm = Math.round((ref.box.x2 - ref.box.x1) * sc * 25.4 / 72);
         const hMm = Math.round((ref.box.y2 - ref.box.y1) * sc * 25.4 / 72);
         return (wMm > 0 && hMm > 0) ? `${wMm}×${hMm} мм.` : '';
@@ -570,7 +579,7 @@
             const ref = en.item.cardRef;
             const oW = Math.max(1, ref.box.x2 - ref.box.x1);
             const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-            const sc = (en.pct || 100) / 100;
+            const sc = getCardScale(ref, en.pct);
             const sW = Number((oW * sc).toFixed(2));
             const sH = Number((oH * sc).toFixed(2));
             if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
@@ -1264,7 +1273,6 @@
             }
         };
     };
-    const BASE_CARD_MM = 25;
     const getBaseAxisMm = () => BASE_CARD_MM;
     const formatMmNum = (val) => {
         const rounded = Math.round(val * 100) / 100;
@@ -2776,7 +2784,7 @@
                     const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale));
                     const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale)));
                     const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale)));
-                    const sc = (c.pct || 100) / 100;
+                    const sc = getCardScale(ref, c.pct);
                     const outW = Math.max(1, Math.round(oW * sc * renderScale));
                     const outH = Math.max(1, Math.round(oH * sc * renderScale));
                     const drawW = Math.min(outW, Math.round(sw * sc));
@@ -2815,7 +2823,7 @@
                 const ref = en.item.cardRef;
                 const oW = Math.max(1, ref.box.x2 - ref.box.x1);
                 const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-                const sc = (en.pct || 100) / 100;
+                const sc = getCardScale(ref, en.pct);
                 const sW = oW * sc, sH = oH * sc;
                 if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
                     cx = mL; cTop += rMax; rMax = 0;
