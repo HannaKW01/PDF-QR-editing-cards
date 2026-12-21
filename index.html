@@ -1359,7 +1359,6 @@
             b.onclick = () => {
                 if (b.disabled) return;
                 curPct = Math.max(50, Math.min(100, curPct + delta));
-                slider.value = String(curPct);
                 syncPop();
             };
             return b;
@@ -1371,13 +1370,26 @@
         const btnMinus = makeStepIconBtn(false, -1);
         leftCol.append(btnPlus, valBox, btnMinus);
         const sliderWrap = mk('div', {
-            width: '24px', height: '104px', display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none'
+            position: 'relative', width: '26px', height: '104px',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer', touchAction: 'none'
         });
-        const slider = mk('input', {
-            width: '100px', height: '20px', transform: 'rotate(-90deg)',
-            accentColor: ACCENT, cursor: 'pointer', margin: '0', touchAction: 'none'
-        }, { type: 'range', min: '50', max: '100', step: '1', value: String(curPct) });
-        sliderWrap.appendChild(slider);
+        const trackBg = mk('div', {
+            position: 'relative', width: '6px', height: '92px',
+            background: '#2c2c36', borderRadius: '3px', pointerEvents: 'none'
+        });
+        const trackFill = mk('div', {
+            position: 'absolute', left: '0', right: '0', bottom: '0',
+            background: ACCENT, borderRadius: '3px', pointerEvents: 'none'
+        });
+        const thumbEl = mk('div', {
+            position: 'absolute', left: '50%', width: '16px', height: '16px',
+            transform: 'translate(-50%, 50%)', borderRadius: '50%',
+            background: ACCENT, border: '2px solid #fff',
+            boxShadow: '0 1px 4px rgba(0,0,0,0.6)', pointerEvents: 'none', boxSizing: 'border-box'
+        });
+        trackBg.append(trackFill, thumbEl);
+        sliderWrap.appendChild(trackBg);
         mainRow.append(leftCol, sliderWrap);
         const btnsRow = mk('div', {
             display: 'flex', alignItems: 'center', gap: '6px', width: '100%'
@@ -1416,13 +1428,47 @@
             valBox.textContent = '';
             valBox.appendChild(buildPctNodes(curPct, ACCENT));
             if (baseMm > 0) valBox.appendChild(buildMmNodes(curPct, baseMm, ACCENT));
+            const ratio = (curPct - 50) / 50;
+            const pctPos = `${(ratio * 100).toFixed(2)}%`;
+            trackFill.style.height = pctPos;
+            thumbEl.style.bottom = pctPos;
             setStepDisabled(btnPlus, curPct >= 100);
             setStepDisabled(btnMinus, curPct <= 50);
         };
-        slider.oninput = () => {
-            curPct = Math.max(50, Math.min(100, parseInt(slider.value, 10) || 100));
-            syncPop();
+        const updateFromClientY = (clientY) => {
+            const r = trackBg.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (r.bottom - clientY) / Math.max(1, r.height)));
+            const nextPct = Math.round(50 + ratio * 50);
+            if (nextPct !== curPct) {
+                curPct = nextPct;
+                syncPop();
+            }
         };
+        let draggingSlider = false;
+        sliderWrap.onpointerdown = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            draggingSlider = true;
+            if (sliderWrap.setPointerCapture) {
+                try { sliderWrap.setPointerCapture(e.pointerId); } catch (err) {}
+            }
+            updateFromClientY(e.clientY);
+        };
+        sliderWrap.onpointermove = (e) => {
+            if (!draggingSlider) return;
+            e.preventDefault();
+            e.stopPropagation();
+            updateFromClientY(e.clientY);
+        };
+        const stopDrag = (e) => {
+            if (!draggingSlider) return;
+            draggingSlider = false;
+            if (sliderWrap.releasePointerCapture) {
+                try { sliderWrap.releasePointerCapture(e.pointerId); } catch (err) {}
+            }
+        };
+        sliderWrap.onpointerup = stopDrag;
+        sliderWrap.onpointercancel = stopDrag;
         saveBtn.onclick = () => {
             closeSizePopover();
             if (onSave) onSave(curPct);
