@@ -49,13 +49,17 @@
         const baseAxisPt = oW > oH ? oH : oW;
         return (BASE_CARD_PT / baseAxisPt) * ((pct || 100) / 100);
     };
+    const formatMmNum = (val) => {
+        const rounded = Math.round(val * 100) / 100;
+        return String(rounded).replace('.', ',');
+    };
     const getCardSizeMmText = (card) => {
         const ref = (card.item && card.item.cardRef) || card.savedCardRef;
         if (!ref || !ref.box) return '';
         const sc = getCardScale(ref, card.pct);
-        const wMm = Math.round((ref.box.x2 - ref.box.x1) * sc * 25.4 / 72);
-        const hMm = Math.round((ref.box.y2 - ref.box.y1) * sc * 25.4 / 72);
-        return (wMm > 0 && hMm > 0) ? `${wMm}×${hMm} мм.` : '';
+        const wRaw = (ref.box.x2 - ref.box.x1) * sc * 25.4 / 72;
+        const hRaw = (ref.box.y2 - ref.box.y1) * sc * 25.4 / 72;
+        return (wRaw > 0 && hRaw > 0) ? `${formatMmNum(wRaw)}×${formatMmNum(hRaw)} мм.` : '';
     };
     const defaultSpoilers = () => ({ filters: true, main: false, cards: false, preview: true });
     let shopUiState = {
@@ -1274,10 +1278,6 @@
         };
     };
     const getBaseAxisMm = () => BASE_CARD_MM;
-    const formatMmNum = (val) => {
-        const rounded = Math.round(val * 100) / 100;
-        return String(rounded).replace('.', ',');
-    };
     const buildPctNodes = (pct, numColor) => {
         const p = Math.max(50, Math.min(100, Math.round(Number(pct) || 100)));
         const wrap = mk('span', { display: 'inline-flex', alignItems: 'center', gap: '1px', lineHeight: '1' });
