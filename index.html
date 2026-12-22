@@ -19,14 +19,14 @@
 <script>
 (() => {
     const ACCENT = '#d45c9e';
-    const EQUIP_ORDER = { island: 1, wall: 2, endA: 3, endB: 4, cart: 5, iz: 6 };
+    const EQUIP_ORDER = { island: 1, wall: 2, endA: 3, endB: 4, cart: 5, iz: 6, uiShowcase: 7, uiStorage: 8 };
     const COLOR_ORDER = Array.of('З*', 'З', 'Ж', 'К', 'С', 'О', 'Ф');
     const DB_NAME = 'editing_cards_pdf_qr_db';
     const DB_VER = 1;
     const STORE_NAME = 'pdfs';
     const CARDS_STORE = 'shop_cards';
     const PARSED_STORE = 'parsed_cache';
-    const PARSER_VER = 7;
+    const PARSER_VER = 8;
     const LAST_SHOP_KEY = 'editing_cards_last_shop';
     const memStore = new Map();
     const memCardsStore = new Map();
@@ -468,7 +468,7 @@
                     }
                 }
                 let mainLbl = codeParts.join('.').replace(/\.{2,}/g, '.').replace(/\.+$/, '');
-                mainLbl = mainLbl.replace(/^(ИЗ|[САБТ])\.(?=\d)/, '$1.').replace(/^(ИЗ|[САБТ])(?=\d)/, '$1.');
+                mainLbl = mainLbl.replace(/^(ИЗ|[САБТН])\.(?=\d)/, '$1.').replace(/^(ИЗ|[САБТН])(?=\d)/, '$1.');
                 mainLbl = mainLbl.replace(/(\d)(З\*|[ЗЖКСОФ])$/, '$1.$2');
                 const sideLow = side.toLowerCase();
                 const subLbl = sideLow.includes('старт') ? 'старт' : (sideLow.includes('финиш') ? 'финиш' : '');
@@ -1035,21 +1035,36 @@
         return rows;
     };
     const parseProps = (lbl) => {
-        let rest = String(lbl || '').trim(), equip = 'island', color = '';
-        if (rest.startsWith('ИЗ.')) { equip = 'iz'; rest = rest.slice(3); }
-        else if (rest.startsWith('С.')) { equip = 'wall'; rest = rest.slice(2); }
-        else if (rest.startsWith('А.')) { equip = 'endA'; rest = rest.slice(2); }
-        else if (rest.startsWith('Б.')) { equip = 'endB'; rest = rest.slice(2); }
-        else if (rest.startsWith('Т.')) { equip = 'cart'; rest = rest.slice(2); }
+        let rest = String(lbl || '').trim(), equip = 'island', color = '', explicitPrefix = false;
+        if (rest.startsWith('ИЗ.')) { equip = 'iz'; rest = rest.slice(3); explicitPrefix = true; }
+        else if (rest.startsWith('Н.')) { equip = 'uiStorage'; rest = rest.slice(2); explicitPrefix = true; }
+        else if (rest.startsWith('С.')) { equip = 'wall'; rest = rest.slice(2); explicitPrefix = true; }
+        else if (rest.startsWith('А.')) { equip = 'endA'; rest = rest.slice(2); explicitPrefix = true; }
+        else if (rest.startsWith('Б.')) { equip = 'endB'; rest = rest.slice(2); explicitPrefix = true; }
+        else if (rest.startsWith('Т.')) { equip = 'cart'; rest = rest.slice(2); explicitPrefix = true; }
         for (const c of COLOR_ORDER) {
             if (rest.endsWith('.' + c)) { color = c; rest = rest.slice(0, -(c.length + 1)); break; }
             if (rest === c) { color = c; rest = ''; break; }
             if (rest.endsWith(c) && rest.length > c.length && /\d/.test(rest.at(-(c.length + 1)))) { color = c; rest = rest.slice(0, -c.length); break; }
         }
-        return { equip, num: rest.trim(), color };
+        const numClean = rest.trim();
+        if (!explicitPrefix && !color && /^\d+\.\d+$/.test(numClean)) {
+            equip = 'uiShowcase';
+        }
+        const parts = numClean.split('.');
+        const isTwoLevel = (equip === 'uiShowcase' || equip === 'uiStorage') && parts.length >= 2;
+        return {
+            equip,
+            num: numClean,
+            num1: isTwoLevel ? parts[0] : numClean,
+            num2: isTwoLevel ? parts[1] : '',
+            color
+        };
     };
     const getFileSortRank = (fileName) => {
         const low = String(fileName || '').toLowerCase();
+        if (low.includes('накопит') || /(?:^|[\s._-])н\./.test(low)) return 7;
+        if (low.includes('ювелир') || low.includes('витрин') || /(?:^|[\s._-])юи(?:[\s._-]|$)/.test(low)) return 6;
         if (low.includes('интернет') || low.includes('заказ') || /(?:^|[\s._-])из(?:[\s._-]|$)/.test(low)) return 5;
         if (low.includes('тележ') || /(?:^|[\s._-])т\./.test(low)) return 4;
         if (low.includes('торц') || low.includes('торец') || /(?:^|[\s._-])[аб]\./.test(low)) return 3;
@@ -1744,6 +1759,14 @@
         iz: {
             title: 'Интернет заказы (ИЗ)',
             text: 'ИЗ'
+        },
+        uiShowcase: {
+            title: 'Ювелирные украшения — витрина',
+            text: 'ЮИ витрина'
+        },
+        uiStorage: {
+            title: 'ЮИ Накопитель (Н)',
+            text: 'ЮИ накопитель'
         }
     };
     const analyzeMeta = (pd) => {
@@ -1890,11 +1913,13 @@
             savedFlt.initialized = true;
             savedFlt.equips = new Set();
             savedFlt.numTokens = Array.of();
+            savedFlt.num2Tokens = Array.of();
             savedFlt.colors = new Set();
             savedFlt.sides = new Set();
             savedFlt.orientMode = 'h';
             savedFlt.pctVal = 100;
         }
+        if (!Array.isArray(savedFlt.num2Tokens)) savedFlt.num2Tokens = Array.of();
         const makeToggleBtn = (buildContent, title, isRound = false, customW = '24px', customH = '24px') => {
             const b = mk('button', {
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -1927,13 +1952,22 @@
             b.onmouseleave = () => { if (st.enabled) st.paint(); };
             return st;
         };
-        const equipWrap = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '5px' });
+        const equipWrap = mk('div', {
+            display: 'flex', alignItems: 'flex-start', gap: '5px', flexWrap: 'nowrap',
+            overflowX: 'auto', overflowY: 'hidden', flex: '1', minWidth: '0', height: '38px', boxSizing: 'border-box'
+        });
         const equipBtns = new Map();
         for (const key of Object.keys(EQUIP_ORDER)) {
             const info = EQUIP_ICONS[key];
+            const isLongText = info.text && info.text.length > 3;
             const st = makeToggleBtn((b) => {
                 if (info.text) {
                     b.textContent = info.text;
+                    if (isLongText) {
+                        b.style.width = 'auto';
+                        b.style.padding = '0 7px';
+                        b.style.whiteSpace = 'nowrap';
+                    }
                 } else {
                     const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
                     s.append(...info.build());
@@ -1980,19 +2014,6 @@
             savedFlt.pctVal = v;
         }, getFilterAxisInfo);
         cellPct.appendChild(fltPctCtrl.el);
-        let availNumsOrdered = Array.of();
-        let availNumsSet = new Set();
-        const isSingleNumValid = (val) => {
-            const v = String(val || '').trim();
-            return Boolean(v && availNumsSet.has(v));
-        };
-        const isRangeValid = (v1, v2) => {
-            const a = String(v1 || '').trim(), b = String(v2 || '').trim();
-            if (!a || !b || !availNumsSet.has(a) || !availNumsSet.has(b)) return false;
-            const [x, y] = cmpNumStr(a, b) > 0 ? Array.of(b, a) : Array.of(a, b);
-            const isP = x.includes('.') || y.includes('.');
-            return availNumsOrdered.some((n) => n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0);
-        };
         const makeDisabledNumBox = () => {
             const box = mk('div', { display: 'inline-flex', alignItems: 'center', flexShrink: '0' });
             const pBtn = mk('button', {
@@ -2004,16 +2025,145 @@
             box.appendChild(pBtn);
             return box;
         };
-        const numContainer = mk('div', {
+        const createNumLevelCtrl = (getTokens, setTokens) => {
+            let ordered = Array.of(), validSet = new Set();
+            const isSingleValid = (v) => Boolean(String(v || '').trim() && validSet.has(String(v || '').trim()));
+            const isRangeValidFn = (v1, v2) => {
+                const a = String(v1 || '').trim(), b = String(v2 || '').trim();
+                if (!a || !b || !validSet.has(a) || !validSet.has(b)) return false;
+                const [x, y] = cmpNumStr(a, b) > 0 ? Array.of(b, a) : Array.of(a, b);
+                const isP = x.includes('.') || y.includes('.');
+                return ordered.some((n) => n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0);
+            };
+            const expandTok = (tok) => {
+                const res = new Set();
+                if (tok.hasRange && isRangeValidFn(tok.v1, tok.v2)) {
+                    const [x, y] = cmpNumStr(tok.v1, tok.v2) > 0 ? Array.of(tok.v2, tok.v1) : Array.of(tok.v1, tok.v2);
+                    const isP = x.includes('.') || y.includes('.');
+                    for (const n of ordered) {
+                        if (n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0) res.add(n);
+                    }
+                } else if (!tok.hasRange && isSingleValid(tok.v1)) res.add(tok.v1.trim());
+                return res;
+            };
+            const getCovered = (skipIdx = -1) => {
+                const cov = new Set();
+                getTokens().forEach((t, i) => { if (i !== skipIdx) expandTok(t).forEach((n) => cov.add(n)); });
+                return cov;
+            };
+            const isTokValidAndNew = (tok, idx) => {
+                if (!(tok.hasRange ? isRangeValidFn(tok.v1, tok.v2) : isSingleValid(tok.v1))) return false;
+                const cov = getCovered(idx);
+                return Array.from(expandTok(tok)).some((n) => !cov.has(n));
+            };
+            const makeMiniInp = (initVal, tok, idx, isSec, onInput, onCommit) => {
+                const inp = mk('input', {
+                    width: `${Math.max(1, String(initVal || '').length)}ch`, minWidth: '1ch', maxWidth: '6ch', height: '20px',
+                    background: '#1e1e26', border: '1px solid #444', borderRadius: '4px', color: ACCENT,
+                    fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', textAlign: 'center', padding: '0 4px', outline: 'none'
+                }, { type: 'text', value: initVal || '' });
+                const syncColor = () => {
+                    inp.style.width = `${Math.max(1, inp.value.length)}ch`;
+                    if (!inp.value || tok.committed) { inp.style.color = ACCENT; return; }
+                    const val = inp.value.trim(), cov = getCovered(idx);
+                    if (!tok.hasRange) inp.style.color = (isSingleValid(val) && !cov.has(val)) ? ACCENT : '#ff5c77';
+                    else if (!isSec) inp.style.color = isSingleValid(val) ? ACCENT : '#ff5c77';
+                    else {
+                        const ok = isRangeValidFn(tok.v1, val);
+                        const hasNew = ok && Array.from(expandTok({ hasRange: true, v1: tok.v1, v2: val })).some((n) => !cov.has(n));
+                        inp.style.color = (isSingleValid(val) && (!tok.v1 || hasNew)) ? ACCENT : '#ff5c77';
+                    }
+                };
+                syncColor();
+                inp.onfocus = () => { tok.committed = false; inp.style.borderColor = ACCENT; syncColor(); };
+                inp.oninput = () => { inp.value = inp.value.replace(/[^\d.]/g, '').slice(0, 6); if (onInput) onInput(inp.value); syncColor(); };
+                inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
+                inp.onblur = (e) => { inp.style.borderColor = '#444'; if (onCommit) onCommit(e.relatedTarget); };
+                return inp;
+            };
+            const containerEl = mk('div', { display: 'inline-flex', alignItems: 'flex-start', gap: '4px', flexWrap: 'nowrap', flexShrink: '0' });
+            const addBtn = mk('button', {
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px',
+                padding: '0', background: '#25252e', color: '#ccc', border: '1px solid #444', borderRadius: '4px', cursor: 'pointer', flexShrink: '0'
+            }, { type: 'button', title: 'Добавить номер или диапазон' });
+            addBtn.appendChild(makePlusSvg());
+            const render = (focusTarget = null) => {
+                containerEl.textContent = '';
+                const list = getTokens();
+                list.forEach((tok, idx) => {
+                    if (idx > 0) containerEl.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700' }, { textContent: ',' }));
+                    const chip = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '2px', flexShrink: '0' });
+                    const commitToken = (nextFocused) => {
+                        if (nextFocused && chip.contains(nextFocused)) return;
+                        if (!isTokValidAndNew(tok, idx)) { list.splice(idx, 1); render(); return; }
+                        tok.committed = true;
+                        if (tok.hasRange) {
+                            const rSet = expandTok(tok);
+                            setTokens(list.filter((o, oI) => oI === idx || Array.from(expandTok(o)).some((n) => !rSet.has(n))));
+                        }
+                        render();
+                    };
+                    const inp1 = makeMiniInp(tok.v1, tok, idx, false, (val) => { tok.v1 = val; }, commitToken);
+                    chip.appendChild(inp1);
+                    if (!tok.hasRange) {
+                        const dashBtn = mk('button', {
+                            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '16px', height: '22px',
+                            padding: '0', background: '#1e1e26', color: '#9e9eb3', border: '1px solid #444', borderRadius: '3px',
+                            cursor: 'pointer', fontFamily: 'monospace', fontSize: '12px', fontWeight: '700'
+                        }, { type: 'button', title: 'Задать диапазон (-)', textContent: '-' });
+                        dashBtn.onmousedown = (e) => { e.preventDefault(); tok.hasRange = true; tok.committed = false; render({ idx, field: 'v2' }); };
+                        chip.appendChild(dashBtn);
+                    } else {
+                        chip.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700' }, { textContent: '-' }));
+                        const inp2 = makeMiniInp(tok.v2, tok, idx, true, (val) => { tok.v2 = val; }, commitToken);
+                        chip.appendChild(inp2);
+                        if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v2') setTimeout(() => inp2.focus(), 0);
+                    }
+                    if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v1') setTimeout(() => inp1.focus(), 0);
+                    containerEl.appendChild(chip);
+                });
+                addBtn.disabled = validSet.size === 0;
+                addBtn.style.opacity = validSet.size === 0 ? '0.4' : '1';
+                addBtn.style.cursor = validSet.size === 0 ? 'not-allowed' : 'pointer';
+                containerEl.appendChild(addBtn);
+            };
+            addBtn.onclick = () => {
+                if (addBtn.disabled) return;
+                const list = getTokens();
+                list.push({ v1: '', hasRange: false, v2: '', committed: false });
+                render({ idx: list.length - 1, field: 'v1' });
+            };
+            return {
+                el: containerEl,
+                setDomain: (items) => {
+                    const ints = new Set(), pairs = new Set();
+                    for (const v of items) if (v) (v.includes('.') ? pairs : ints).add(v);
+                    ordered = Array.from(ints).sort(cmpNumStr).concat(Array.from(pairs).sort(cmpNumStr));
+                    validSet = new Set(ordered);
+                    setTokens(validSet.size === 0 ? Array.of() : getTokens().filter((t) => (!t.v1 && !t.v2) || (t.hasRange ? isRangeValidFn(t.v1, t.v2) : isSingleValid(t.v1))));
+                    render();
+                },
+                getMatchedSet: () => {
+                    const m = new Set();
+                    for (const t of getTokens()) expandTok(t).forEach((n) => m.add(n));
+                    return m;
+                },
+                hasActiveTokens: () => getTokens().length > 0
+            };
+        };
+        const num1Scroll = mk('div', {
             display: 'flex', alignItems: 'flex-start', gap: '4px', flexWrap: 'nowrap',
             overflowX: 'auto', overflowY: 'hidden', flex: '1', minWidth: '0', height: '38px', boxSizing: 'border-box'
         });
-        cellNum1.appendChild(numContainer);
+        const num1Ctrl = createNumLevelCtrl(() => savedFlt.numTokens, (v) => { savedFlt.numTokens = v; });
+        num1Scroll.appendChild(num1Ctrl.el);
+        cellNum1.appendChild(num1Scroll);
         const num2Scroll = mk('div', {
             display: 'flex', alignItems: 'flex-start', gap: '5px', flexWrap: 'nowrap',
             overflowX: 'auto', overflowY: 'hidden', flex: '1', minWidth: '0', height: '38px', boxSizing: 'border-box'
         });
-        num2Scroll.appendChild(makeDisabledNumBox());
+        const num2Ctrl = createNumLevelCtrl(() => savedFlt.num2Tokens, (v) => { savedFlt.num2Tokens = v; });
+        num2Scroll.appendChild(num2Ctrl.el);
         const colorWrap = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: '0' });
         const colorBtns = new Map();
         for (const c of COLOR_ORDER) {
@@ -2205,12 +2355,13 @@
             const byEquip = savedFlt.equips.size ? slots.filter((x) => savedFlt.equips.has(x.pr.equip)) : Array.of();
             const availColors = new Set();
             const availSides = new Set();
-            const ints = new Set();
-            const pairs = new Set();
+            const nums1 = Array.of();
+            const nums2 = Array.of();
             for (const x of byEquip) {
                 if (x.pr.color) availColors.add(x.pr.color);
                 if (x.hasSide) availSides.add(x.side);
-                if (x.pr.num) (x.pr.num.includes('.') ? pairs : ints).add(x.pr.num);
+                if (x.pr.num1) nums1.push(x.pr.num1);
+                if (x.pr.num2) nums2.push(x.pr.num2);
             }
             for (const [c, st] of colorBtns) {
                 st.enabled = availColors.has(c);
@@ -2228,15 +2379,8 @@
                 }
                 st.paint();
             }
-            const sI = Array.from(ints).sort(cmpNumStr);
-            const sP = Array.from(pairs).sort(cmpNumStr);
-            availNumsOrdered = sI.concat(sP);
-            availNumsSet = new Set(availNumsOrdered);
-            savedFlt.numTokens = availNumsSet.size === 0 ? Array.of() : savedFlt.numTokens.filter((tok) => {
-                if (!tok.v1 && !tok.v2) return true;
-                return tok.hasRange ? isRangeValid(tok.v1, tok.v2) : isSingleNumValid(tok.v1);
-            });
-            renderNumTokens();
+            num1Ctrl.setDomain(nums1);
+            num2Ctrl.setDomain(nums2);
             if (fltPctCtrl && fltPctCtrl.refresh) fltPctCtrl.refresh();
         };
         clrBtn.onclick = () => {
@@ -2248,6 +2392,7 @@
             }
             savedFlt.equips.clear();
             savedFlt.numTokens = Array.of();
+            savedFlt.num2Tokens = Array.of();
             savedFlt.colors.clear();
             savedFlt.sides.clear();
             savedFlt.orientMode = 'h';
@@ -2263,22 +2408,12 @@
         appBtn.onclick = () => {
             const curPct = fltPctCtrl.getValue();
             savedFlt.pctVal = curPct;
-            const matchedNums = new Set();
-            for (const tok of savedFlt.numTokens) {
-                if (tok.hasRange && isRangeValid(tok.v1, tok.v2)) {
-                    const [x, y] = cmpNumStr(tok.v1, tok.v2) > 0 ? Array.of(tok.v2, tok.v1) : Array.of(tok.v1, tok.v2);
-                    const isP = x.includes('.') || y.includes('.');
-                    for (const n of availNumsOrdered) {
-                        if (n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0) matchedNums.add(n);
-                    }
-                } else if (!tok.hasRange && isSingleNumValid(tok.v1)) {
-                    matchedNums.add(tok.v1.trim());
-                }
-            }
             onApply({
                 equips: new Set(savedFlt.equips),
-                nums: matchedNums,
-                hasNumFilter: savedFlt.numTokens.length > 0,
+                nums: num1Ctrl.getMatchedSet(),
+                hasNumFilter: num1Ctrl.hasActiveTokens(),
+                nums2: num2Ctrl.getMatchedSet(),
+                hasNum2Filter: num2Ctrl.hasActiveTokens(),
                 colors: new Set(savedFlt.colors),
                 sides: new Set(savedFlt.sides),
                 orientMode: savedFlt.orientMode || 'both',
@@ -3182,7 +3317,8 @@
             rows.forEach((p, i) => {
                 const pr = meta.parsedRows.at(i), rSt = st.at(i);
                 if (flt.equips.size && !flt.equips.has(pr.equip)) return;
-                if (flt.hasNumFilter && (!pr.num || !flt.nums.has(pr.num))) return;
+                if (flt.hasNumFilter && (!pr.num1 || !flt.nums.has(pr.num1))) return;
+                if (flt.hasNum2Filter && (!pr.num2 || !flt.nums2.has(pr.num2))) return;
                 if (flt.colors.size && (!pr.color || !flt.colors.has(pr.color))) return;
                 const applySlot = (slotObj, slotSt, sideKey) => {
                     if (!slotObj) return;
