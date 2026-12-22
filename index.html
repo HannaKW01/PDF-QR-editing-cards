@@ -28,6 +28,21 @@
     const PARSED_STORE = 'parsed_cache';
     const PARSER_VER = 8;
     const LAST_SHOP_KEY = 'editing_cards_last_shop';
+    const CALIB_PX_MM_KEY = 'editing_cards_px_per_mm';
+    const DEFAULT_PX_PER_MM = 96 / 25.4;
+    const getPxPerMm = () => {
+        try {
+            const v = parseFloat(localStorage.getItem(CALIB_PX_MM_KEY) || '');
+            if (v > 1 && v < 30) return v;
+        } catch (e) {}
+        return DEFAULT_PX_PER_MM;
+    };
+    const savePxPerMm = (val) => {
+        try {
+            if (val && val > 1 && val < 30) localStorage.setItem(CALIB_PX_MM_KEY, String(val));
+            else localStorage.removeItem(CALIB_PX_MM_KEY);
+        } catch (e) {}
+    };
     const memStore = new Map();
     const memCardsStore = new Map();
     let pdfMenuOpen = false;
@@ -1650,7 +1665,7 @@
     };
     let hoverTipEl = null;
     const cloneCanvasVisual = (srcCv, maxW, maxH) => {
-        const pxPerPt = 96 / 72;
+        const pxPerPt = getPxPerMm() * (25.4 / 72);
         const ptW = Number(srcCv.dataset.ptW) || (srcCv.width / 2);
         const ptH = Number(srcCv.dataset.ptH) || (srcCv.height / 2);
         const naturalW = Math.round(ptW * pxPerPt);
@@ -1663,7 +1678,8 @@
             height: `${dispH}px`,
             display: 'block',
             background: '#fff',
-            margin: '0 auto'
+            margin: '0 auto',
+            flexShrink: '0'
         });
         out.width = srcCv.width;
         out.height = srcCv.height;
@@ -1709,25 +1725,167 @@
         if (hoverTipEl) hoverTipEl.style.display = 'none';
     };
     const showCardMobileModal = (srcCv, sizeText) => {
+        const pxPerPt = getPxPerMm() * (25.4 / 72);
+        const ptW = Number(srcCv.dataset.ptW) || (srcCv.width / 2);
+        const ptH = Number(srcCv.dataset.ptH) || (srcCv.height / 2);
+        const natW = Math.round(ptW * pxPerPt);
+        const natH = Math.round(ptH * pxPerPt);
+        const availW = window.innerWidth - 52;
+        const availH = window.innerHeight - 90;
+        const shouldRotate = natW > availW && natH <= availW;
         const ov = mk('div', {
             position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.78)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            zIndex: '9999', padding: '16px'
+            zIndex: '9999', padding: '12px'
         });
         const md = mk('div', {
             background: '#1e1e26', border: `1px solid ${ACCENT}`, borderRadius: '10px',
-            padding: '14px', boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
+            padding: '12px', boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
             display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px',
-            maxWidth: '92vw'
+            transform: shouldRotate ? 'rotate(90deg)' : 'none',
+            transformOrigin: 'center center'
         });
-        const maxW = window.innerWidth - 64;
-        const maxH = window.innerHeight - 120;
+        const maxW = shouldRotate ? availH : availW;
+        const maxH = shouldRotate ? availW : availH;
         md.appendChild(cloneCanvasVisual(srcCv, maxW, maxH));
         if (sizeText) {
             md.appendChild(mk('div', {
-                fontFamily: 'monospace', fontSize: '13px', fontWeight: '700', color: '#e6e6e6'
+                fontFamily: 'monospace', fontSize: '13px', fontWeight: '700', color: '#e6e6e6', whiteSpace: 'nowrap'
             }, { textContent: sizeText }));
         }
+        ov.onclick = () => ov.remove();
+        ov.appendChild(md);
+        document.body.appendChild(ov);
+    };
+    const openRulerCalibrationModal = () => {
+        const refMm = window.innerWidth < 460 ? 50 : 100;
+        let curPxPerMm = getPxPerMm();
+        const ov = mk('div', {
+            position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.82)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: '9999', padding: '16px', boxSizing: 'border-box'
+        });
+        const md = mk('div', {
+            background: '#1e1e26', border: `1px solid ${ACCENT}`, borderRadius: '10px',
+            padding: '16px', boxShadow: '0 10px 30px rgba(0,0,0,0.75)',
+            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px',
+            color: '#e6e6e6', fontFamily: 'sans-serif', maxWidth: '96vw', boxSizing: 'border-box'
+        });
+        md.onclick = (e) => e.stopPropagation();
+        const titleEl = mk('div', {
+            fontSize: '14px', fontWeight: '700', color: ACCENT, textAlign: 'center'
+        }, { textContent: `Калибровка масштаба экрана (${refMm} мм)` });
+        const hintEl = mk('div', {
+            fontSize: '12px', color: '#9e9eb3', textAlign: 'center', maxWidth: '380px', lineHeight: '1.35'
+        }, { textContent: `Приложите линейку к экрану и совместите края шкалы с отметкой ${refMm} мм.` });
+        const rulerCv = mk('canvas', {
+            display: 'block', background: '#121216', border: '1px solid #444', borderRadius: '4px'
+        });
+        const infoLbl = mk('div', {
+            fontFamily: 'monospace', fontSize: '12px', color: '#ccc'
+        });
+        const ctrlRow = mk('div', {
+            display: 'flex', alignItems: 'center', gap: '8px', width: '100%', maxWidth: '340px'
+        });
+        const mkStep = (lbl, deltaPx) => {
+            const b = mk('button', {
+                width: '28px', height: '28px', padding: '0', background: '#25252e',
+                color: '#e6e6e6', border: '1px solid #444', borderRadius: '5px',
+                fontSize: '16px', fontWeight: '700', cursor: 'pointer', flexShrink: '0'
+            }, { type: 'button', textContent: lbl });
+            b.onmouseenter = () => { b.style.borderColor = ACCENT; b.style.color = ACCENT; };
+            b.onmouseleave = () => { b.style.borderColor = '#444'; b.style.color = '#e6e6e6'; };
+            b.onclick = () => {
+                const nextW = Math.max(refMm * 2, Math.min(window.innerWidth - 48, Math.round(refMm * curPxPerMm + deltaPx)));
+                curPxPerMm = nextW / refMm;
+                syncRuler();
+            };
+            return b;
+        };
+        const minW = refMm * 2;
+        const maxW = Math.max(minW + 50, window.innerWidth - 48);
+        const slider = mk('input', {
+            flex: '1', accentColor: ACCENT, cursor: 'pointer', margin: '0'
+        }, { type: 'range', min: String(minW), max: String(maxW), step: '1' });
+        const drawRuler = (barW) => {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const padX = 12;
+            const totalW = barW + padX * 2;
+            const totalH = 48;
+            rulerCv.style.width = `${totalW}px`;
+            rulerCv.style.height = `${totalH}px`;
+            rulerCv.width = Math.round(totalW * dpr);
+            rulerCv.height = Math.round(totalH * dpr);
+            const ctx = rulerCv.getContext('2d');
+            ctx.scale(dpr, dpr);
+            ctx.fillStyle = '#121216';
+            ctx.fillRect(0, 0, totalW, totalH);
+            ctx.strokeStyle = ACCENT;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(padX, 6);
+            ctx.lineTo(padX, 34);
+            ctx.moveTo(padX + barW, 6);
+            ctx.lineTo(padX + barW, 34);
+            ctx.moveTo(padX, 14);
+            ctx.lineTo(padX + barW, 14);
+            ctx.stroke();
+            ctx.fillStyle = '#e6e6e6';
+            ctx.font = '10px monospace';
+            ctx.textAlign = 'center';
+            for (let mm = 0; mm <= refMm; mm += 5) {
+                const x = padX + (mm / refMm) * barW;
+                const isMajor = mm % 10 === 0;
+                ctx.strokeStyle = isMajor ? '#e6e6e6' : '#666';
+                ctx.lineWidth = isMajor ? 1.5 : 1;
+                ctx.beginPath();
+                ctx.moveTo(x, 14);
+                ctx.lineTo(x, isMajor ? 28 : 22);
+                ctx.stroke();
+                if (isMajor) {
+                    ctx.fillText(String(mm), x, 41);
+                }
+            }
+        };
+        const syncRuler = () => {
+            const barW = Math.max(minW, Math.min(maxW, Math.round(refMm * curPxPerMm)));
+            curPxPerMm = barW / refMm;
+            slider.value = String(barW);
+            infoLbl.textContent = `${refMm} мм = ${barW} px (${curPxPerMm.toFixed(2)} px/мм)`;
+            drawRuler(barW);
+        };
+        slider.oninput = () => {
+            const barW = parseInt(slider.value, 10) || Math.round(refMm * DEFAULT_PX_PER_MM);
+            curPxPerMm = barW / refMm;
+            syncRuler();
+        };
+        ctrlRow.append(mkStep('−', -1), slider, mkStep('+', 1));
+        const btnRow = mk('div', {
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%'
+        });
+        const mkActionBtn = (txt, isPrimary, onClick) => {
+            const b = mk('button', {
+                padding: '6px 14px', borderRadius: '5px', fontSize: '12px', fontWeight: '700',
+                cursor: 'pointer', border: isPrimary ? 'none' : '1px solid #444',
+                background: isPrimary ? ACCENT : '#25252e',
+                color: isPrimary ? '#fff' : '#e6e6e6'
+            }, { type: 'button', textContent: txt });
+            b.onclick = onClick;
+            return b;
+        };
+        const btnReset = mkActionBtn('Сброс', false, () => {
+            curPxPerMm = DEFAULT_PX_PER_MM;
+            savePxPerMm(null);
+            syncRuler();
+        });
+        const btnCancel = mkActionBtn('Закрыть', false, () => ov.remove());
+        const btnOk = mkActionBtn('Сохранить', true, () => {
+            savePxPerMm(curPxPerMm);
+            ov.remove();
+        });
+        btnRow.append(btnReset, btnCancel, btnOk);
+        syncRuler();
+        md.append(titleEl, hintEl, rulerCv, infoLbl, ctrlRow, btnRow);
         ov.onclick = () => ov.remove();
         ov.appendChild(md);
         document.body.appendChild(ov);
@@ -4186,8 +4344,25 @@
                 }
             } catch (e) {}
         });
+        const calibBtn = mk('button', {
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            width: '28px', height: '26px', padding: '0', background: '#25252e', color: '#e6e6e6',
+            border: '1px solid #444', borderRadius: '5px', cursor: 'pointer', flexShrink: '0'
+        }, { type: 'button', title: 'Калибровка масштаба экрана по линейке (1:1 мм)' });
+        const calibSvg = svgEl('svg', { width: '15', height: '15', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        calibSvg.append(
+            svgEl('rect', { x: '2', y: '7', width: '20', height: '10', rx: '2' }),
+            svgEl('line', { x1: '6', y1: '7', x2: '6', y2: '12' }),
+            svgEl('line', { x1: '10', y1: '7', x2: '10', y2: '10' }),
+            svgEl('line', { x1: '14', y1: '7', x2: '14', y2: '12' }),
+            svgEl('line', { x1: '18', y1: '7', x2: '18', y2: '10' })
+        );
+        calibBtn.appendChild(calibSvg);
+        calibBtn.onmouseenter = () => { calibBtn.style.borderColor = ACCENT; calibBtn.style.color = ACCENT; };
+        calibBtn.onmouseleave = () => { calibBtn.style.borderColor = '#444'; calibBtn.style.color = '#e6e6e6'; };
+        calibBtn.onclick = () => openRulerCalibrationModal();
         const statusLbl = mk('div', { marginLeft: 'auto', fontSize: '11px', fontFamily: 'monospace', color: '#9e9eb3', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, { className: 'qr-status-lbl', textContent: '' });
-        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, statusLbl);
+        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, calibBtn, statusLbl);
         outerFrame.append(topBar, workspace);
         document.body.appendChild(outerFrame);
         const savedKeys = await getPdfNames();
