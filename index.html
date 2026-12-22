@@ -1247,7 +1247,9 @@
         b.appendChild(s);
         const paint = () => {
             s.textContent = '';
-            if (mode === 'v') {
+            if (mode === 'none') {
+                // неактивный фильтр — пустая кнопка
+            } else if (mode === 'v') {
                 s.appendChild(svgEl('rect', { x: '6', y: '3', width: '12', height: '18', rx: '2' }));
             } else if (mode === 'both') {
                 s.append(
@@ -1296,23 +1298,24 @@
     };
     const getBaseAxisMm = () => BASE_CARD_MM;
     const buildPctNodes = (pct, numColor) => {
-        const p = Math.max(50, Math.min(100, Math.round(Number(pct) || 100)));
+        const isEmpty = pct === null || pct === undefined || pct === '';
+        const pStr = isEmpty ? '' : String(Math.max(50, Math.min(100, Math.round(Number(pct) || 100))));
         const wrap = mk('span', { display: 'inline-flex', alignItems: 'center', gap: '1px', lineHeight: '1' });
-        wrap.append(
-            mk('span', { color: numColor, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: String(p) }),
-            mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '%' })
-        );
+        if (pStr) {
+            wrap.appendChild(mk('span', { color: numColor, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: pStr }));
+        }
+        wrap.appendChild(mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '%' }));
         return wrap;
     };
     const buildMmNodes = (pct, baseMm, numColor) => {
-        const p = Math.max(50, Math.min(100, Math.round(Number(pct) || 100)));
-        const mmStr = formatMmNum(baseMm * (p / 100));
+        const isEmpty = pct === null || pct === undefined || pct === '';
+        const mmStr = isEmpty ? '' : formatMmNum(baseMm * (Math.max(50, Math.min(100, Math.round(Number(pct) || 100))) / 100));
         const wrap = mk('span', { display: 'inline-flex', alignItems: 'center', gap: '1px', lineHeight: '1' });
-        wrap.append(
-            mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '↕' }),
-            mk('span', { color: numColor, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: mmStr }),
-            mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: 'мм.' })
-        );
+        wrap.appendChild(mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '↕' }));
+        if (mmStr) {
+            wrap.appendChild(mk('span', { color: numColor, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: mmStr }));
+        }
+        wrap.appendChild(mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: 'мм.' }));
         return wrap;
     };
     const renderSizePairInto = (targetEl, pct, baseMm, numColor) => {
@@ -1342,7 +1345,7 @@
     document.addEventListener('pointerdown', (e) => {
         if (activeSizePop && !activeSizePop.contains(e.target)) closeSizePopover();
     });
-    const openSizePopover = (anchorEl, initPct, getAxisInfo, onSave, onClose = null) => {
+    const openSizePopover = (anchorEl, initPct, getAxisInfo, onSave, onClose = null, onDismiss = null) => {
         closeSizePopover();
         activeSizePopCleanup = onClose;
         const info = getAxisInfo ? getAxisInfo() : { baseMm: BASE_CARD_MM };
@@ -1429,7 +1432,10 @@
         closeBtn.appendChild(closeSvg);
         closeBtn.onmouseenter = () => { closeBtn.style.borderColor = ACCENT; closeBtn.style.color = ACCENT; };
         closeBtn.onmouseleave = () => { closeBtn.style.borderColor = '#444'; closeBtn.style.color = '#ccc'; };
-        closeBtn.onclick = () => closeSizePopover();
+        closeBtn.onclick = () => {
+            if (onDismiss) onDismiss();
+            closeSizePopover();
+        };
         const saveBtn = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             flex: '1', height: '26px', background: ACCENT, color: '#fff',
@@ -1513,8 +1519,11 @@
         pop.style.left = `${Math.round(left)}px`;
         pop.style.top = `${Math.round(top)}px`;
     };
-    const makePctInput = (initVal, title, onCommit, getAxisInfo = null) => {
-        let curVal = Math.max(50, Math.min(100, Math.round(Number(initVal) || 100)));
+    const makePctInput = (initVal, title, onCommit, getAxisInfo = null, nullable = false) => {
+        const normVal = (v) => (nullable && (v === null || v === undefined || v === ''))
+            ? null
+            : Math.max(50, Math.min(100, Math.round(Number(v) || 100)));
+        let curVal = normVal(initVal);
         let isOpen = false;
         const btn = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -1548,21 +1557,25 @@
             e.stopPropagation();
             isOpen = true;
             applyBorderStyle(false);
-            openSizePopover(btn, curVal, getAxisInfo, (nextVal) => {
+            openSizePopover(btn, curVal === null ? 100 : curVal, getAxisInfo, (nextVal) => {
                 curVal = nextVal;
                 renderText();
                 if (onCommit) onCommit(curVal);
             }, () => {
                 isOpen = false;
                 applyBorderStyle(false);
-            });
+            }, nullable ? () => {
+                curVal = null;
+                renderText();
+                if (onCommit) onCommit(null);
+            } : null);
         };
         return {
             el: btn,
             refresh: renderText,
             getValue: () => curVal,
             setValue: (v) => {
-                curVal = Math.max(50, Math.min(100, Math.round(Number(v) || 100)));
+                curVal = normVal(v);
                 renderText();
             }
         };
@@ -1916,8 +1929,8 @@
             savedFlt.num2Tokens = Array.of();
             savedFlt.colors = new Set();
             savedFlt.sides = new Set();
-            savedFlt.orientMode = 'h';
-            savedFlt.pctVal = 100;
+            savedFlt.orientMode = 'none';
+            savedFlt.pctVal = null;
         }
         if (!Array.isArray(savedFlt.num2Tokens)) savedFlt.num2Tokens = Array.of();
         const makeToggleBtn = (buildContent, title, isRound = false, customW = '24px', customH = '24px') => {
@@ -2002,17 +2015,17 @@
             sideWrap.appendChild(st.el);
         }
         cellSide.appendChild(sideWrap);
-        const fltOrBtn = makeOrientSwitch('Ориентация карточек (обе / горизонтальная / вертикальная)', savedFlt.orientMode || 'h', pd.rows.length > 0, (curMode) => {
-            const nextM = curMode === 'both' ? 'h' : (curMode === 'h' ? 'v' : 'both');
+        const fltOrBtn = makeOrientSwitch('Ориентация карточек (не задана / горизонтальная / вертикальная / обе)', savedFlt.orientMode || 'none', pd.rows.length > 0, (curMode) => {
+            const nextM = curMode === 'none' ? 'h' : (curMode === 'h' ? 'v' : (curMode === 'v' ? 'both' : 'none'));
             savedFlt.orientMode = nextM;
             fltOrBtn.setMode(nextM, true);
             refreshAvailability();
         });
         cellOrient.appendChild(fltOrBtn.el);
         const getFilterAxisInfo = () => ({ baseMm: BASE_CARD_MM });
-        const fltPctCtrl = makePctInput(savedFlt.pctVal || 100, 'Размер карточек (50–100%)', (v) => {
+        const fltPctCtrl = makePctInput(savedFlt.pctVal ?? null, 'Размер карточек (не задан / 50–100%)', (v) => {
             savedFlt.pctVal = v;
-        }, getFilterAxisInfo);
+        }, getFilterAxisInfo, true);
         cellPct.appendChild(fltPctCtrl.el);
         const makeDisabledNumBox = () => {
             const box = mk('div', { display: 'inline-flex', alignItems: 'center', flexShrink: '0' });
@@ -2395,10 +2408,10 @@
             savedFlt.num2Tokens = Array.of();
             savedFlt.colors.clear();
             savedFlt.sides.clear();
-            savedFlt.orientMode = 'h';
-            savedFlt.pctVal = 100;
-            fltOrBtn.setMode('h', true);
-            fltPctCtrl.setValue(100);
+            savedFlt.orientMode = 'none';
+            savedFlt.pctVal = null;
+            fltOrBtn.setMode('none', true);
+            fltPctCtrl.setValue(null);
             for (const st of equipBtns.values()) st.active = false;
             for (const st of colorBtns.values()) st.active = false;
             for (const st of sideBtns.values()) st.active = false;
@@ -2416,7 +2429,7 @@
                 hasNum2Filter: num2Ctrl.hasActiveTokens(),
                 colors: new Set(savedFlt.colors),
                 sides: new Set(savedFlt.sides),
-                orientMode: savedFlt.orientMode || 'both',
+                orientMode: savedFlt.orientMode || 'none',
                 pctVal: curPct
             });
         };
@@ -3323,13 +3336,15 @@
                 const applySlot = (slotObj, slotSt, sideKey) => {
                     if (!slotObj) return;
                     if (flt.sides.size && (!slotObj.hasSide || !flt.sides.has(sideKey))) return;
-                    const targetOrient = flt.orientMode || 'both';
+                    const hasOrientFilter = flt.orientMode && flt.orientMode !== 'none';
+                    const targetOrient = hasOrientFilter ? flt.orientMode : slotSt.orient;
                     if (!hasOrientCard(slotObj, targetOrient)) return;
-                    slotSt.orient = targetOrient;
-                    const targetPct = flt.pctVal || 100;
-                    slotSt.vPct = targetPct;
-                    slotSt.hPct = targetPct;
-                    setInpVal(slotSt.pctInp, targetPct);
+                    if (hasOrientFilter) slotSt.orient = targetOrient;
+                    if (flt.pctVal !== null && flt.pctVal !== undefined) {
+                        slotSt.vPct = flt.pctVal;
+                        slotSt.hPct = flt.pctVal;
+                        setInpVal(slotSt.pctInp, flt.pctVal);
+                    }
                     slotSt.checked = true;
                     if (slotSt.cb) { slotSt.cb.disabled = false; slotSt.cb.checked = true; }
                 };
