@@ -19,14 +19,14 @@
 <script>
 (() => {
     const ACCENT = '#d45c9e';
-    const EQUIP_ORDER = { island: 1, wall: 2, endA: 3, endB: 4, cart: 5 };
+    const EQUIP_ORDER = { island: 1, wall: 2, endA: 3, endB: 4, cart: 5, iz: 6 };
     const COLOR_ORDER = Array.of('З*', 'З', 'Ж', 'К', 'С', 'О', 'Ф');
     const DB_NAME = 'editing_cards_pdf_qr_db';
     const DB_VER = 1;
     const STORE_NAME = 'pdfs';
     const CARDS_STORE = 'shop_cards';
     const PARSED_STORE = 'parsed_cache';
-    const PARSER_VER = 6;
+    const PARSER_VER = 7;
     const LAST_SHOP_KEY = 'editing_cards_last_shop';
     const memStore = new Map();
     const memCardsStore = new Map();
@@ -468,7 +468,7 @@
                     }
                 }
                 let mainLbl = codeParts.join('.').replace(/\.{2,}/g, '.').replace(/\.+$/, '');
-                mainLbl = mainLbl.replace(/^([САБТ])\.(?=\d)/, '$1.').replace(/^([САБТ])(?=\d)/, '$1.');
+                mainLbl = mainLbl.replace(/^(ИЗ|[САБТ])\.(?=\d)/, '$1.').replace(/^(ИЗ|[САБТ])(?=\d)/, '$1.');
                 mainLbl = mainLbl.replace(/(\d)(З\*|[ЗЖКСОФ])$/, '$1.$2');
                 const sideLow = side.toLowerCase();
                 const subLbl = sideLow.includes('старт') ? 'старт' : (sideLow.includes('финиш') ? 'финиш' : '');
@@ -1036,7 +1036,8 @@
     };
     const parseProps = (lbl) => {
         let rest = String(lbl || '').trim(), equip = 'island', color = '';
-        if (rest.startsWith('С.')) { equip = 'wall'; rest = rest.slice(2); }
+        if (rest.startsWith('ИЗ.')) { equip = 'iz'; rest = rest.slice(3); }
+        else if (rest.startsWith('С.')) { equip = 'wall'; rest = rest.slice(2); }
         else if (rest.startsWith('А.')) { equip = 'endA'; rest = rest.slice(2); }
         else if (rest.startsWith('Б.')) { equip = 'endB'; rest = rest.slice(2); }
         else if (rest.startsWith('Т.')) { equip = 'cart'; rest = rest.slice(2); }
@@ -1049,6 +1050,7 @@
     };
     const getFileSortRank = (fileName) => {
         const low = String(fileName || '').toLowerCase();
+        if (low.includes('интернет') || low.includes('заказ') || /(?:^|[\s._-])из(?:[\s._-]|$)/.test(low)) return 5;
         if (low.includes('тележ') || /(?:^|[\s._-])т\./.test(low)) return 4;
         if (low.includes('торц') || low.includes('торец') || /(?:^|[\s._-])[аб]\./.test(low)) return 3;
         if (low.includes('пристен') || /(?:^|[\s._-])с\./.test(low)) return 2;
@@ -1738,6 +1740,10 @@
                 svgEl('circle', { cx: 8.5, cy: 19.2, r: 1.8, fill: 'currentColor', stroke: 'none' }),
                 svgEl('circle', { cx: 15.5, cy: 19.2, r: 1.8, fill: 'currentColor', stroke: 'none' })
             ]
+        },
+        iz: {
+            title: 'Интернет заказы (ИЗ)',
+            text: 'ИЗ'
         }
     };
     const analyzeMeta = (pd) => {
@@ -1926,10 +1932,14 @@
         for (const key of Object.keys(EQUIP_ORDER)) {
             const info = EQUIP_ICONS[key];
             const st = makeToggleBtn((b) => {
-                const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-                s.append(...info.build());
-                b.appendChild(s);
-            }, info.title, false, '24px');
+                if (info.text) {
+                    b.textContent = info.text;
+                } else {
+                    const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+                    s.append(...info.build());
+                    b.appendChild(s);
+                }
+            }, info.title, false, info.text ? '26px' : '24px');
             st.active = savedFlt.equips.has(key);
             st.el.onclick = () => {
                 if (!st.enabled) return;
