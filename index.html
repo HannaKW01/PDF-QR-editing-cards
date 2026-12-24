@@ -3112,27 +3112,52 @@
                     ctx.fillStyle = '#fff';
                     ctx.fillRect(0, 0, pW, pH);
                     const totSc = scale * dpr;
+                    const lineW = Math.max(1, Math.round(0.75 * totSc));
+                    const halfL = Math.floor(lineW / 2);
+                    const snapAxes = (vals) => {
+                        const sorted = Array.from(new Set(vals)).sort((a, b) => a - b);
+                        const map = new Map();
+                        let anchor = null;
+                        let anchorPx = 0;
+                        for (const v of sorted) {
+                            if (anchor === null || Math.abs(v - anchor) > 0.35) {
+                                anchor = v;
+                                anchorPx = Math.round(v * totSc);
+                            }
+                            map.set(v, anchorPx);
+                        }
+                        return map;
+                    };
+                    const xVals = Array.of(), yVals = Array.of();
+                    for (const it of pItems) {
+                        xVals.push(it.tX, Number((it.tX + it.sW).toFixed(2)));
+                        yVals.push(it.tY, Number((it.tY + it.sH).toFixed(2)));
+                    }
+                    const xMap = snapAxes(xVals);
+                    const yMap = snapAxes(yVals);
                     ctx.save();
                     ctx.setTransform(1, 0, 0, 1, 0, 0);
                     for (const it of pItems) {
                         const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
                         if (!sprite) continue;
-                        const x1 = Math.round(it.tX * totSc) + 1;
-                        const y1 = Math.round(it.tY * totSc) + 1;
-                        const x2 = Math.round((it.tX + it.sW) * totSc);
-                        const y2 = Math.round((it.tY + it.sH) * totSc);
+                        const x1 = xMap.get(it.tX);
+                        const y1 = yMap.get(it.tY);
+                        const x2 = xMap.get(Number((it.tX + it.sW).toFixed(2)));
+                        const y2 = yMap.get(Number((it.tY + it.sH).toFixed(2)));
                         ctx.drawImage(sprite, x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
                     }
-                    const lineW = Math.max(1, Math.round(0.75 * totSc));
-                    const halfShift = (lineW % 2 === 1) ? 0.5 : 0;
-                    ctx.strokeStyle = '#000';
-                    ctx.lineWidth = lineW;
+                    ctx.fillStyle = '#000';
                     for (const it of pItems) {
-                        const x1 = Math.round(it.tX * totSc) + halfShift;
-                        const y1 = Math.round(it.tY * totSc) + halfShift;
-                        const x2 = Math.round((it.tX + it.sW) * totSc) + halfShift;
-                        const y2 = Math.round((it.tY + it.sH) * totSc) + halfShift;
-                        ctx.strokeRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
+                        const x1 = xMap.get(it.tX) - halfL;
+                        const y1 = yMap.get(it.tY) - halfL;
+                        const x2 = xMap.get(Number((it.tX + it.sW).toFixed(2))) - halfL;
+                        const y2 = yMap.get(Number((it.tY + it.sH).toFixed(2))) - halfL;
+                        const wPx = Math.max(1, x2 - x1 + lineW);
+                        const hPx = Math.max(1, y2 - y1 + lineW);
+                        ctx.fillRect(x1, y1, wPx, lineW);
+                        ctx.fillRect(x1, y2, wPx, lineW);
+                        ctx.fillRect(x1, y1, lineW, hPx);
+                        ctx.fillRect(x2, y1, lineW, hPx);
                     }
                     ctx.restore();
                     cv.dataset.hasFrame = '1';
