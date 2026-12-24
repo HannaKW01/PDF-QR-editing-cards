@@ -2938,10 +2938,11 @@
                     const pageH = ref.pageH || (pageCv.height / renderScale);
                     const oW = Math.max(1, box.x2 - box.x1);
                     const oH = Math.max(1, box.y2 - box.y1);
-                    const sx = Math.max(0, Math.round(box.x1 * renderScale));
-                    const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale));
-                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale)));
-                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale)));
+                    const inset = Math.max(2, Math.ceil(1.2 * renderScale));
+                    const sx = Math.max(0, Math.round(box.x1 * renderScale) + inset);
+                    const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale) + inset);
+                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale) - inset * 2));
+                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale) - inset * 2));
                     const sc = getCardScale(ref, c.pct);
                     const outW = Math.max(1, Math.round(oW * sc * renderScale));
                     const outH = Math.max(1, Math.round(oH * sc * renderScale));
@@ -2982,19 +2983,25 @@
                 const oW = Math.max(1, ref.box.x2 - ref.box.x1);
                 const oH = Math.max(1, ref.box.y2 - ref.box.y1);
                 const sc = getCardScale(ref, en.pct);
-                const sW = oW * sc, sH = oH * sc;
+                const sW = Number((oW * sc).toFixed(2));
+                const sH = Number((oH * sc).toFixed(2));
                 if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
-                    cx = mL; cTop += rMax; rMax = 0;
+                    cx = mL;
+                    cTop = Number((cTop + rMax).toFixed(2));
+                    rMax = 0;
                 }
                 if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
-                    pages.push(Array.of()); cx = mL; cTop = mT; rMax = 0;
+                    pages.push(Array.of());
+                    cx = mL;
+                    cTop = mT;
+                    rMax = 0;
                 }
                 pages.at(-1).push({ en, tX: cx, tY: cTop, sW, sH });
-                cx += sW;
+                cx = Number((cx + sW).toFixed(2));
                 rMax = Math.max(rMax, sH);
             }
             const isMobile = window.innerWidth <= 900;
-            const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75);
+            const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 2.25 : 2.5);
             const rawW = (container.clientWidth || (isMobile ? 320 : 520)) - 24;
             const targetW = Math.max(240, rawW);
             const estH = Math.round(targetW * (pH / pW));
@@ -3104,15 +3111,30 @@
                     ctx.scale(scale * dpr, scale * dpr);
                     ctx.fillStyle = '#fff';
                     ctx.fillRect(0, 0, pW, pH);
+                    const totSc = scale * dpr;
+                    ctx.save();
+                    ctx.setTransform(1, 0, 0, 1, 0, 0);
                     for (const it of pItems) {
                         const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
-                        if (sprite) {
-                            ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
-                        }
-                        ctx.strokeStyle = '#000';
-                        ctx.lineWidth = 0.75;
-                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
+                        if (!sprite) continue;
+                        const x1 = Math.round(it.tX * totSc) + 1;
+                        const y1 = Math.round(it.tY * totSc) + 1;
+                        const x2 = Math.round((it.tX + it.sW) * totSc);
+                        const y2 = Math.round((it.tY + it.sH) * totSc);
+                        ctx.drawImage(sprite, x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
                     }
+                    const lineW = Math.max(1, Math.round(0.75 * totSc));
+                    const halfShift = (lineW % 2 === 1) ? 0.5 : 0;
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = lineW;
+                    for (const it of pItems) {
+                        const x1 = Math.round(it.tX * totSc) + halfShift;
+                        const y1 = Math.round(it.tY * totSc) + halfShift;
+                        const x2 = Math.round((it.tX + it.sW) * totSc) + halfShift;
+                        const y2 = Math.round((it.tY + it.sH) * totSc) + halfShift;
+                        ctx.strokeRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
+                    }
+                    ctx.restore();
                     cv.dataset.hasFrame = '1';
                     evictFarPages(idx);
                     if (k + 1 < toRender.length) {
