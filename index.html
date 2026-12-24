@@ -2938,10 +2938,11 @@
                     const pageH = ref.pageH || (pageCv.height / renderScale);
                     const oW = Math.max(1, box.x2 - box.x1);
                     const oH = Math.max(1, box.y2 - box.y1);
-                    const sx = Math.max(0, Math.round(box.x1 * renderScale));
-                    const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale));
-                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale)));
-                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale)));
+                    const inset = Math.max(1, Math.round(0.75 * renderScale));
+                    const sx = Math.max(0, Math.round(box.x1 * renderScale) + inset);
+                    const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale) + inset);
+                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale) - inset * 2));
+                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale) - inset * 2));
                     const sc = getCardScale(ref, c.pct);
                     const outW = Math.max(1, Math.round(oW * sc * renderScale));
                     const outH = Math.max(1, Math.round(oH * sc * renderScale));
@@ -3104,15 +3105,25 @@
                     ctx.scale(scale * dpr, scale * dpr);
                     ctx.fillStyle = '#fff';
                     ctx.fillRect(0, 0, pW, pH);
+                    const totSc = scale * dpr;
                     for (const it of pItems) {
                         const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
                         if (sprite) {
                             ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
                         }
-                        ctx.strokeStyle = '#000';
-                        ctx.lineWidth = 0.75;
-                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
+                    ctx.save();
+                    ctx.setTransform(1, 0, 0, 1, 0, 0);
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 1;
+                    for (const it of pItems) {
+                        const x1 = Math.round(it.tX * totSc) + 0.5;
+                        const y1 = Math.round(it.tY * totSc) + 0.5;
+                        const x2 = Math.round((it.tX + it.sW) * totSc) - 0.5;
+                        const y2 = Math.round((it.tY + it.sH) * totSc) - 0.5;
+                        ctx.strokeRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
+                    }
+                    ctx.restore();
                     cv.dataset.hasFrame = '1';
                     evictFarPages(idx);
                     if (k + 1 < toRender.length) {
