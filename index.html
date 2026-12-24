@@ -4040,6 +4040,18 @@
             } catch (e) {}
             shopMenuOpen = false;
             shopMenu.style.display = 'none';
+            const preNames = await getAllAvailablePdfNames();
+            const preFiles = shopId ? preNames.filter((n) => getShopId(n) === shopId) : Array.of();
+            let hasUncached = false;
+            for (const fn of preFiles) {
+                if (!parsedCache.has(fn) && !(await getParsedDb(fn))) {
+                    hasUncached = true;
+                    break;
+                }
+            }
+            loaderTxt.textContent = hasUncached
+                ? 'Загрузка и распознавание QR-кодов...'
+                : 'Загрузка данных магазина...';
             loaderOv.style.display = 'flex';
             statusLbl.textContent = `Загрузка магазина ${shopId}...`;
             await new Promise((r) => setTimeout(r, 30));
