@@ -780,19 +780,24 @@
         const bytes = new Uint8Array(buf), txt = new TextDecoder('latin1').decode(bytes);
         const rows = Array.of(), objRe = /(\d+)\s+(\d+)\s+obj\b/g;
         const objs = Array.of();
+        const objById = new Map();
         let m;
-        while ((m = objRe.exec(txt)) !== null) objs.push({ id: parseInt(m.at(1), 10), idx: m.index });
+        while ((m = objRe.exec(txt)) !== null) {
+            const objRec = { id: parseInt(m.at(1), 10), idx: m.index };
+            objs.push(objRec);
+            if (!objById.has(objRec.id)) objById.set(objRec.id, objRec);
+        }
         const getObjRaw = (id) => {
-            const idx = objs.findIndex((x) => x.id === id);
-            if (idx === -1) return null;
-            const start = objs.at(idx).idx;
+            const rec = objById.get(id);
+            if (!rec) return null;
+            const start = rec.idx;
             const end = txt.indexOf('endobj', start);
             return end !== -1 ? txt.slice(start, end + 6) : null;
         };
         const getObjBytes = (id) => {
-            const idx = objs.findIndex((x) => x.id === id);
-            if (idx === -1) return null;
-            const start = objs.at(idx).idx;
+            const rec = objById.get(id);
+            if (!rec) return null;
+            const start = rec.idx;
             const hdrMatch = txt.slice(start, start + 40).match(/^\d+\s+\d+\s+obj\s*/);
             const bodyStart = hdrMatch ? start + hdrMatch[0].length : start;
             const end = txt.indexOf('endobj', bodyStart);
@@ -941,7 +946,7 @@
             }
         }
         const getDecodedStream = async (id) => {
-            const obj = objs.find((x) => x.id === id);
+            const obj = objById.get(id);
             if (!obj) return null;
             const raw = getObjRaw(id);
             if (!raw) return null;
@@ -973,6 +978,9 @@
         let dbgTexts = 0, dbgPaths = 0, dbgImgs = 0, pageIdxInFile = 0;
         for (const pObj of pageObjs) {
             pageIdxInFile++;
+            if (pageIdxInFile % 3 === 0) {
+                await new Promise((r) => setTimeout(r, 0));
+            }
             let fullStream = '';
             const u8Parts = Array.of();
             for (const cid of pObj.cIds) {
@@ -2428,7 +2436,29 @@
         tbl.appendChild(tbody);
         yScroll.appendChild(tbl);
         selW.append(mobTitleBar, hdrBar, yScroll);
+        const rowChks = new Map();
+        const syncChecks = (items) => {
+            const q = getSearchQuery ? getSearchQuery() : '';
+            const visibleItems = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
+            if (!visibleItems.length) {
+                allChk.checked = false;
+                allChk.indeterminate = false;
+                allChk.disabled = true;
+                return;
+            }
+            allChk.disabled = false;
+            let inPdfCount = 0;
+            for (const en of visibleItems) {
+                const isIn = Boolean(en.inPdf);
+                if (isIn) inPdfCount++;
+                const cbEl = rowChks.get(en.id);
+                if (cbEl && cbEl.checked !== isIn) cbEl.checked = isIn;
+            }
+            allChk.checked = inPdfCount === visibleItems.length;
+            allChk.indeterminate = inPdfCount > 0 && inPdfCount < visibleItems.length;
+        };
         const render = (items) => {
+            rowChks.clear();
             const frag = document.createDocumentFragment();
             const q = getSearchQuery ? getSearchQuery() : '';
             const visibleItems = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
@@ -2448,9 +2478,11 @@
                 const tr = mk('tr', { background: bg });
                 const tdB = { padding: '4px 4px', borderBottom: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' };
                 const tdC = mk('td', { ...tdB, width: '34px' });
-                tdC.appendChild(makeChkBox('Включить карточку в PDF', Boolean(en.inPdf), (chk) => {
+                const rowCb = makeChkBox('Включить карточку в PDF', Boolean(en.inPdf), (chk) => {
                     if (onToggleCard) onToggleCard(en.id, chk);
-                }));
+                });
+                rowChks.set(en.id, rowCb);
+                tdC.appendChild(rowCb);
                 let baseTitle = String(en.title || '');
                 let sideChar = '';
                 if (baseTitle.endsWith(' (старт)')) {
@@ -2539,7 +2571,7 @@
             });
             tbody.replaceChildren(frag);
         };
-        return { el: selW, render };
+        return { el: selW, render, syncChecks };
     }
     function buildMainView(pd, uiState, activeShop, getSearchQuery) {
         const rows = pd.rows, meta = analyzeMeta(pd);
@@ -3115,6 +3147,7 @@
         };
         const renderIframePreview = (nextUrl, pagesCount, container, loaderEl) => {
             container.textContent = '';
+            const totalPages = Math.max(1, Number(pagesCount) || 1);
             const shell = mk('div', {
                 width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
                 background: '#18181f', overflow: 'hidden'
@@ -3125,16 +3158,37 @@
                 borderBottom: '1px solid #2b2b34', flexShrink: '0', userSelect: 'none'
             }, {
                 className: 'qr-prev-sticky-lbl',
-                textContent: `Лист 1 из ${pagesCount}`
+                textContent: `Лист 1 из ${totalPages}`
             });
+            const wrap = mk('div', {
+                width: '100%', flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden',
+                background: '#1e1e24', position: 'relative'
+            }, { className: 'qr-mob-prev-wrap' });
+            const rawW = (container.clientWidth || 520) - 16;
+            const singlePageH = Math.max(200, Math.round(rawW * (842 / 595)) + 12);
+            const totalHeightPx = singlePageH * totalPages;
             const frame = mk('iframe', {
-                width: '100%', flex: '1', minHeight: '0', border: 'none',
+                width: '100%', height: `${totalHeightPx}px`, border: 'none',
                 background: '#1e1e24', display: 'block'
-            }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
+            }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=0&view=FitH` });
             frame.onload = () => {
                 if (loaderEl) loaderEl.style.display = 'none';
             };
-            shell.append(stickyBar, frame);
+            const updateActivePageLabel = () => {
+                const midY = wrap.scrollTop + wrap.clientHeight * 0.45;
+                const activeIdx = Math.min(totalPages - 1, Math.max(0, Math.floor(midY / singlePageH)));
+                stickyBar.textContent = `Лист ${activeIdx + 1} из ${totalPages}`;
+            };
+            let scrollRaf = 0;
+            wrap.onscroll = () => {
+                if (scrollRaf) return;
+                scrollRaf = requestAnimationFrame(() => {
+                    scrollRaf = 0;
+                    updateActivePageLabel();
+                });
+            };
+            wrap.appendChild(frame);
+            shell.append(stickyBar, wrap);
             container.appendChild(shell);
             if (loaderEl) loaderEl.style.display = 'none';
         };
@@ -3174,13 +3228,13 @@
                 return;
             }
             setToolsEnabled(true);
+            prevState.dirty = true;
             if (window.innerWidth <= 900 && spoilers.preview) {
-                prevState.dirty = true;
                 return;
             }
-            prevState.dirty = false;
             if (prevLoader) prevLoader.style.display = 'flex';
             prevTimer = setTimeout(async () => {
+                prevState.dirty = false;
                 const built = await buildPdfBlobForActive(activeForPdf);
                 if (!built) {
                     mountEmptyPreview();
@@ -3199,15 +3253,19 @@
                 } else {
                     await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
                 }
-            }, 15);
+            }, 120);
         };
         prevState.onSpoilerToggle = () => {
             if (prevState.dirty) updatePreview();
         };
-        const refreshSavedCardsUi = (shouldUpdatePdf = false) => {
+        const refreshSavedCardsUi = (shouldUpdatePdf = false, skipDomRebuild = false) => {
             if (!uiState) return;
-            uiState.savedCards.sort(cmpSavedCards);
-            if (selBox) selBox.render(uiState.savedCards);
+            if (skipDomRebuild) {
+                if (selBox && selBox.syncChecks) selBox.syncChecks(uiState.savedCards);
+            } else {
+                uiState.savedCards.sort(cmpSavedCards);
+                if (selBox) selBox.render(uiState.savedCards);
+            }
             if (shouldUpdatePdf) updatePreview();
         };
         const addSlotCardsToSaved = (slotsList, ignoreCheck = false) => {
@@ -3352,7 +3410,7 @@
                         changed = true;
                     }
                 }
-                refreshSavedCardsUi(changed);
+                refreshSavedCardsUi(changed, true);
             },
             (cardId) => {
                 if (!uiState) return;
@@ -3377,7 +3435,7 @@
                 if (!target) return;
                 target.count = newQty;
                 saveShopCards(activeShop, uiState.savedCards);
-                refreshSavedCardsUi(Boolean(target.inPdf));
+                refreshSavedCardsUi(Boolean(target.inPdf), true);
             },
             getSearchQuery,
             spoilers,
