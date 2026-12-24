@@ -4007,11 +4007,12 @@
             csvBtn.style.border = hasRows ? 'none' : '1px solid #444';
             csvBtn.style.cursor = hasRows ? 'pointer' : 'not-allowed';
         };
-        const renderWorkspace = async () => {
+        const renderWorkspace = async (skipLoader = false) => {
             updateHeaderLabels();
-            if (selectedFiles.length) {
+            if (selectedFiles.length && !skipLoader) {
+                loaderTxt.textContent = 'Загрузка данных магазина...';
                 loaderOv.style.display = 'flex';
-                await new Promise((r) => setTimeout(r, 20));
+                await new Promise((r) => setTimeout(r, 15));
             }
             try {
                 const rawCombined = Array.of();
@@ -4040,9 +4041,21 @@
             } catch (e) {}
             shopMenuOpen = false;
             shopMenu.style.display = 'none';
+            const allNames = await getAllAvailablePdfNames();
+            selectedFiles = shopId ? allNames.filter((n) => getShopId(n) === shopId) : Array.of();
+            let hasUncached = false;
+            for (const fn of selectedFiles) {
+                if (!parsedCache.has(fn) && !(await getParsedDb(fn))) {
+                    hasUncached = true;
+                    break;
+                }
+            }
+            loaderTxt.textContent = hasUncached
+                ? 'Загрузка и распознавание QR-кодов...'
+                : 'Загрузка данных магазина...';
             loaderOv.style.display = 'flex';
             statusLbl.textContent = `Загрузка магазина ${shopId}...`;
-            await new Promise((r) => setTimeout(r, 30));
+            await new Promise((r) => setTimeout(r, 15));
             try {
                 if (shopUiState.currentPdfUrl) {
                     URL.revokeObjectURL(shopUiState.currentPdfUrl);
@@ -4067,22 +4080,9 @@
                     shopUiState.previewDom.state.dirty = false;
                     shopUiState.previewDom.setToolsEnabled(false);
                 }
-                const allNames = await getAllAvailablePdfNames();
-                selectedFiles = shopId ? allNames.filter((n) => getShopId(n) === shopId) : Array.of();
                 let sPages = 0, sTxt = 0, sPath = 0, sImg = 0;
                 for (const fn of selectedFiles) {
-                    const rec = await getPdfByName(fn);
-                    if (!rec || !rec.buf || !rec.buf.byteLength) continue;
-                    memStore.set(fn, rec);
                     const part = await loadAndParseByName(fn);
-                    if (part.length > 0 && (!part[0].cardRef || !pageCache.has(part[0].cardRef.pageId))) {
-                        const fresh = await ensurePageCacheForFile(fn);
-                        if (fresh.length === part.length) {
-                            for (let k = 0; k < part.length; k++) {
-                                part[k].cardRef = fresh[k].cardRef;
-                            }
-                        }
-                    }
                     if (part._dbg) {
                         sPages += part._dbg.pages;
                         sTxt += part._dbg.texts;
@@ -4090,7 +4090,7 @@
                         sImg += part._dbg.imgs;
                     }
                 }
-                await renderWorkspace();
+                await renderWorkspace(true);
                 statusLbl.textContent = `Ф:${selectedFiles.length} Стр:${sPages} Т:${sTxt} К:${sPath} И:${sImg} Строк:${currentPaired.rows.length}`;
             } catch (err) {
                 statusLbl.textContent = 'Ошибка: ' + (err && err.message ? err.message : String(err));
@@ -4205,10 +4205,6 @@
         outerFrame.append(topBar, workspace);
         document.body.appendChild(outerFrame);
         const savedKeys = await getPdfNames();
-        for (const k of savedKeys) {
-            const rec = await getPdfByName(k);
-            if (rec && rec.buf) memStore.set(k, rec);
-        }
         let lastShop = '';
         try { lastShop = localStorage.getItem(LAST_SHOP_KEY) || ''; } catch (e) {}
         const availableShops = new Set(savedKeys.map(getShopId).filter(Boolean));
