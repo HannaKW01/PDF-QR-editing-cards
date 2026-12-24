@@ -161,6 +161,21 @@
         try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(name)); } catch (e) {}
     };
     let saveCardsTimer = null;
+    let pendingCardsSave = null;
+    const flushSaveShopCards = () => {
+        if (!pendingCardsSave) return;
+        if (saveCardsTimer) {
+            clearTimeout(saveCardsTimer);
+            saveCardsTimer = null;
+        }
+        const { shop, cards } = pendingCardsSave;
+        pendingCardsSave = null;
+        dbOp(CARDS_STORE, 'readwrite', (st) => st.put({ shop, cards })).catch(() => {});
+    };
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushSaveShopCards();
+    });
+    window.addEventListener('pagehide', flushSaveShopCards);
     const saveShopCards = (shopId, cardsList) => {
         if (!shopId) return;
         const clean = cardsList.map((c) => ({
@@ -178,10 +193,9 @@
             } : (c.savedCardRef || null)
         }));
         memCardsStore.set(shopId, clean);
+        pendingCardsSave = { shop: shopId, cards: clean };
         if (saveCardsTimer) clearTimeout(saveCardsTimer);
-        saveCardsTimer = setTimeout(() => {
-            dbOp(CARDS_STORE, 'readwrite', (st) => st.put({ shop: shopId, cards: clean })).catch(() => {});
-        }, 350);
+        saveCardsTimer = setTimeout(flushSaveShopCards, 350);
     };
     const getSavedShopCards = async (shopId) => {
         if (!shopId) return Array.of();
