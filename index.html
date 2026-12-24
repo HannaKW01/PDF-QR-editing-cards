@@ -3145,7 +3145,45 @@
             mountEmptyPreview();
             refreshSavedCardsUi(false);
         };
-        const renderIframePreview = (nextUrl, pagesCount, container, loaderEl) => {
+        const renderIframePreview = async (blob, nextUrl, pagesCount, container, loaderEl) => {
+            const seq = ++mobileRenderSeq;
+            if (prevObserver) {
+                prevObserver.disconnect();
+                prevObserver = null;
+            }
+            if (!window.pdfjsLib) {
+                container.textContent = '';
+                const shell = mk('div', {
+                    width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
+                    background: '#18181f', overflow: 'hidden'
+                }, { className: 'qr-prev-shell' });
+                const stickyBar = mk('div', {
+                    fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace',
+                    textAlign: 'center', padding: '5px 8px', background: '#18181f',
+                    borderBottom: '1px solid #2b2b34', flexShrink: '0', userSelect: 'none'
+                }, { className: 'qr-prev-sticky-lbl', textContent: `Лист 1 из ${pagesCount}` });
+                const frame = mk('iframe', {
+                    width: '100%', flex: '1', minHeight: '0', border: 'none',
+                    background: '#1e1e24', display: 'block'
+                }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
+                shell.append(stickyBar, frame);
+                container.appendChild(shell);
+                if (loaderEl) loaderEl.style.display = 'none';
+                return;
+            }
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
+            const buf = await blob.arrayBuffer();
+            if (seq !== mobileRenderSeq) return;
+            const pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
+            if (seq !== mobileRenderSeq) return;
+            const totalPages = pdfDoc.numPages || pagesCount || 1;
+            const pW = 595, pH = 842;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const rawW = (container.clientWidth || 520) - 28;
+            const targetW = Math.max(240, rawW);
+            const estH = Math.round(targetW * (pH / pW));
+            const renderScale = (targetW / pW) * dpr;
+
             container.textContent = '';
             const shell = mk('div', {
                 width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
@@ -3157,18 +3195,78 @@
                 borderBottom: '1px solid #2b2b34', flexShrink: '0', userSelect: 'none'
             }, {
                 className: 'qr-prev-sticky-lbl',
-                textContent: `Лист 1 из ${pagesCount}`
+                textContent: `Лист 1 из ${totalPages}`
             });
-            const frame = mk('iframe', {
-                width: '100%', flex: '1', minHeight: '0', border: 'none',
-                background: '#1e1e24', display: 'block'
-            }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
-            frame.onload = () => {
-                if (loaderEl) loaderEl.style.display = 'none';
-            };
-            shell.append(stickyBar, frame);
+            const wrap = mk('div', {
+                width: '100%', flex: '1', minHeight: '0', overflowY: 'auto', padding: '10px 8px',
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px',
+                boxSizing: 'border-box', background: '#18181f'
+            }, { className: 'qr-mob-prev-wrap' });
+            shell.append(stickyBar, wrap);
             container.appendChild(shell);
-            if (loaderEl) loaderEl.style.display = 'none';
+
+            const canvases = Array.of();
+            for (let pIdx = 0; pIdx < totalPages; pIdx++) {
+                const cv = mk('canvas', {
+                    width: `${Math.round(targetW)}px`,
+                    height: `${estH}px`,
+                    background: '#fff', borderRadius: '4px',
+                    boxShadow: '0 4px 14px rgba(0,0,0,0.5)', maxWidth: '100%', flexShrink: '0'
+                });
+                cv.dataset.pageIdx = String(pIdx);
+                wrap.appendChild(cv);
+                canvases.push(cv);
+            }
+            const updateActivePageLabel = () => {
+                if (!canvases.length) return;
+                const midY = wrap.scrollTop + wrap.clientHeight * 0.45;
+                let activeIdx = 0;
+                for (let i = 0; i < canvases.length; i++) {
+                    if (canvases[i].offsetTop <= midY) activeIdx = i;
+                    else break;
+                }
+                stickyBar.textContent = `Лист ${activeIdx + 1} из ${totalPages}`;
+            };
+            let scrollRaf = 0;
+            wrap.onscroll = () => {
+                if (scrollRaf) return;
+                scrollRaf = requestAnimationFrame(() => {
+                    scrollRaf = 0;
+                    updateActivePageLabel();
+                });
+            };
+            updateActivePageLabel();
+
+            const renderedPages = new Set();
+            const renderPdfPagesBatch = async (indices) => {
+                for (const idx of indices) {
+                    if (seq !== mobileRenderSeq) return;
+                    if (idx < 0 || idx >= totalPages || renderedPages.has(idx)) continue;
+                    renderedPages.add(idx);
+                    const page = await pdfDoc.getPage(idx + 1);
+                    if (seq !== mobileRenderSeq) return;
+                    const vp = page.getViewport({ scale: renderScale });
+                    const cv = canvases[idx];
+                    cv.width = Math.round(vp.width);
+                    cv.height = Math.round(vp.height);
+                    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+                }
+            };
+
+            await renderPdfPagesBatch(totalPages > 1 ? [0, 1] : [0]);
+            if (seq === mobileRenderSeq && loaderEl) loaderEl.style.display = 'none';
+
+            prevObserver = new IntersectionObserver((entries) => {
+                const incoming = Array.of();
+                for (const entry of entries) {
+                    if (entry.isIntersecting) {
+                        const idx = parseInt(entry.target.dataset.pageIdx, 10);
+                        if (!Number.isNaN(idx) && !renderedPages.has(idx)) incoming.push(idx);
+                    }
+                }
+                if (incoming.length) renderPdfPagesBatch(incoming);
+            }, { root: wrap, rootMargin: '250px 0px' });
+            for (const cv of canvases) prevObserver.observe(cv);
         };
         const matchesSearch = (label) => {
             const q = getSearchQuery ? getSearchQuery() : '';
@@ -3227,7 +3325,7 @@
                         const mCount = txt.match(/\/Type\s*\/Pages\b[^>]*\/Count\s+(\d+)/);
                         if (mCount) totalPages = parseInt(mCount[1], 10) || 1;
                     } catch (e) {}
-                    renderIframePreview(nextUrl, totalPages, prevBody, prevLoader);
+                    await renderIframePreview(blob, nextUrl, totalPages, prevBody, prevLoader);
                 } else {
                     await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
                 }
