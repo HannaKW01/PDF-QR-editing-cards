@@ -3162,14 +3162,15 @@
             });
             const wrap = mk('div', {
                 width: '100%', flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden',
-                background: '#1e1e24', position: 'relative'
+                background: '#1e1e24', position: 'relative', scrollbarGutter: 'stable',
+                paddingRight: '8px', boxSizing: 'border-box'
             }, { className: 'qr-mob-prev-wrap' });
-            const rawW = (container.clientWidth || 520) - 16;
+            const rawW = (container.clientWidth || 520) - 32;
             const singlePageH = Math.max(200, Math.round(rawW * (842 / 595)) + 12);
             const totalHeightPx = singlePageH * totalPages;
             const frame = mk('iframe', {
                 width: '100%', height: `${totalHeightPx}px`, border: 'none',
-                background: '#1e1e24', display: 'block'
+                background: '#1e1e24', display: 'block', pointerEvents: 'none'
             }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=0&view=FitH` });
             frame.onload = () => {
                 if (loaderEl) loaderEl.style.display = 'none';
