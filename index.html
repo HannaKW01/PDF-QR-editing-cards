@@ -2928,25 +2928,24 @@
                         const oldestKey = renderedSourcePageCache.keys().next().value;
                         renderedSourcePageCache.delete(oldestKey);
                     }
-                    pageEntry = { pageCv, viewBox: page.view };
+                    pageEntry = { pageCv, vp };
                     renderedSourcePageCache.set(grpKey, pageEntry);
                 }
-                const { pageCv } = pageEntry;
+                const { pageCv, vp } = pageEntry;
                 for (const c of grp.cards) {
                     const ref = c.item.cardRef;
                     const box = ref.box;
-                    const pageH = ref.pageH || (pageCv.height / renderScale);
                     const oW = Math.max(1, box.x2 - box.x1);
                     const oH = Math.max(1, box.y2 - box.y1);
-                    const sx = Math.max(0, Math.round(box.x1 * renderScale));
-                    const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale));
-                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale)));
-                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale)));
+                    const [vx1, vy1] = vp.convertToViewportPoint(box.x1, box.y2);
+                    const [vx2, vy2] = vp.convertToViewportPoint(box.x2, box.y1);
+                    const sx = Math.max(0, Math.min(vx1, vx2));
+                    const sy = Math.max(0, Math.min(vy1, vy2));
+                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.abs(vx2 - vx1)));
+                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.abs(vy2 - vy1)));
                     const sc = getCardScale(ref, c.pct);
                     const outW = Math.max(1, Math.round(oW * sc * renderScale));
                     const outH = Math.max(1, Math.round(oH * sc * renderScale));
-                    const drawW = Math.min(outW, Math.round(sw * sc));
-                    const drawH = Math.min(outH, Math.round(sh * sc));
                     const sprite = document.createElement('canvas');
                     sprite.width = outW;
                     sprite.height = outH;
@@ -2955,7 +2954,7 @@
                     const sCtx = sprite.getContext('2d');
                     sCtx.fillStyle = '#fff';
                     sCtx.fillRect(0, 0, outW, outH);
-                    sCtx.drawImage(pageCv, sx, sy, sw, sh, 0, 0, drawW, drawH);
+                    sCtx.drawImage(pageCv, sx, sy, sw, sh, 0, 0, outW, outH);
                     const key = getCardSpriteKey(c);
                     cardSpriteCache.set(key, sprite);
                     c.previewCanvas = sprite;
@@ -3119,19 +3118,6 @@
                         ctx.lineWidth = 0.75;
                         ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
-                    for (const it of pItems) {
-                        const x1 = xMap.get(it.tX) - halfL;
-                        const y1 = yMap.get(it.tY) - halfL;
-                        const x2 = xMap.get(Number((it.tX + it.sW).toFixed(2))) - halfL;
-                        const y2 = yMap.get(Number((it.tY + it.sH).toFixed(2))) - halfL;
-                        const wPx = Math.max(1, x2 - x1 + lineW);
-                        const hPx = Math.max(1, y2 - y1 + lineW);
-                        ctx.fillRect(x1, y1, wPx, lineW);
-                        ctx.fillRect(x1, y2, wPx, lineW);
-                        ctx.fillRect(x1, y1, lineW, hPx);
-                        ctx.fillRect(x2, y1, lineW, hPx);
-                    }
-                    ctx.restore();
                     cv.dataset.hasFrame = '1';
                     evictFarPages(idx);
                     if (k + 1 < toRender.length) {
