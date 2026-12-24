@@ -3167,25 +3167,41 @@
             const spacer = mk('div', {
                 width: '100%', position: 'relative'
             });
-            const frame = mk('iframe', {
+            const clipBox = mk('div', {
                 position: 'sticky', top: '0', left: '0',
-                width: '100%', height: '100%', border: 'none',
+                width: '100%', height: '100%', overflow: 'hidden',
+                background: '#1e1e24', pointerEvents: 'none'
+            });
+            let frame = mk('iframe', {
+                width: 'calc(100% + 20px)', height: '100%', border: 'none',
                 background: '#1e1e24', display: 'block', pointerEvents: 'none'
             }, { src: `${nextUrl}#page=1&toolbar=0&navpanes=0&scrollbar=0&view=Fit` });
-            frame.onload = () => {
-                if (loaderEl) loaderEl.style.display = 'none';
-            };
+            clipBox.appendChild(frame);
             let currentShownPage = 1;
+            const switchPdfPage = (pageNum) => {
+                const nextFrame = mk('iframe', {
+                    position: 'absolute', inset: '0',
+                    width: 'calc(100% + 20px)', height: '100%', border: 'none',
+                    background: '#1e1e24', display: 'block', pointerEvents: 'none'
+                }, { src: `${nextUrl}#page=${pageNum}&toolbar=0&navpanes=0&scrollbar=0&view=Fit` });
+                nextFrame.onload = () => {
+                    while (clipBox.firstChild && clipBox.firstChild !== nextFrame) {
+                        clipBox.firstChild.remove();
+                    }
+                };
+                clipBox.appendChild(nextFrame);
+                frame = nextFrame;
+            };
             const syncSizeAndPage = () => {
                 const viewH = Math.max(200, wrap.clientHeight || container.clientHeight || 500);
                 spacer.style.height = `${viewH * totalPages}px`;
-                frame.style.height = `${viewH}px`;
+                clipBox.style.height = `${viewH}px`;
                 const activeIdx = Math.min(totalPages - 1, Math.max(0, Math.round(wrap.scrollTop / viewH)));
                 const targetPage = activeIdx + 1;
                 stickyBar.textContent = `Лист ${targetPage} из ${totalPages}`;
                 if (targetPage !== currentShownPage) {
                     currentShownPage = targetPage;
-                    frame.src = `${nextUrl}#page=${targetPage}&toolbar=0&navpanes=0&scrollbar=0&view=Fit`;
+                    switchPdfPage(targetPage);
                 }
             };
             let scrollRaf = 0;
@@ -3196,7 +3212,7 @@
                     syncSizeAndPage();
                 });
             };
-            spacer.appendChild(frame);
+            spacer.appendChild(clipBox);
             wrap.appendChild(spacer);
             shell.append(stickyBar, wrap);
             container.appendChild(shell);
