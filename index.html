@@ -2743,11 +2743,6 @@
                     document.body.appendChild(pFrame);
                     return;
                 }
-                if (!window.pdfjsLib) {
-                    const win = window.open(state.url, '_blank');
-                    if (win) win.focus();
-                    return;
-                }
                 if (prevLoader) prevLoader.style.display = 'flex';
                 try {
                     let printHost = document.getElementById('qr-print-host');
@@ -2756,17 +2751,8 @@
                         document.body.appendChild(printHost);
                     }
                     printHost.textContent = '';
-                    window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
-                    const buf = await state.lastBlob.arrayBuffer();
-                    const pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
-                    for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
-                        const page = await pdfDoc.getPage(pNum);
-                        const vp = page.getViewport({ scale: 2.5 });
-                        const cv = document.createElement('canvas');
-                        cv.width = Math.round(vp.width);
-                        cv.height = Math.round(vp.height);
-                        await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-                        printHost.appendChild(cv);
+                    if (state.renderPrintSheets) {
+                        await state.renderPrintSheets(printHost);
                     }
                 } finally {
                     if (prevLoader) prevLoader.style.display = 'none';
@@ -2920,7 +2906,7 @@
                 if (!byFileAndPage.has(grpKey)) byFileAndPage.set(grpKey, { fileName: c.sourceFile, pageNum, cards: Array.of() });
                 byFileAndPage.get(grpKey).cards.push(c);
             }
-            const renderScale = window.innerWidth <= 900 ? 1.65 : 2.2;
+            const renderScale = 2.2;
             for (const [grpKey, grp] of byFileAndPage.entries()) {
                 if (seq !== null && seq !== mobileRenderSeq) return;
                 let pageEntry = renderedSourcePageCache.get(grpKey);
@@ -3209,6 +3195,66 @@
             const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
             if (!activeForPdf.length) return null;
             return await buildPdfBlobForActive(activeForPdf);
+        };
+        prevState.renderPrintSheets = async (printHost) => {
+            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
+            if (!activeForPdf.length) return false;
+            const valid = Array.of();
+            for (const c of activeForPdf) {
+                await resolveCardRefForSprite(c);
+                if (!c || !c.item || !c.item.cardRef) continue;
+                const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
+                for (let k = 0; k < qty; k++) valid.push(c);
+            }
+            if (!valid.length) return false;
+            const uniqueList = Array.from(new Map(valid.map((c) => [getCardSpriteKey(c), c])).values());
+            await prepareCardSprites(uniqueList, null);
+            const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
+            const pages = Array.of(Array.of());
+            let cx = mL, cTop = mT, rMax = 0;
+            for (const en of valid) {
+                const ref = en.item.cardRef;
+                const oW = Math.max(1, ref.box.x2 - ref.box.x1);
+                const oH = Math.max(1, ref.box.y2 - ref.box.y1);
+                const sc = getCardScale(ref, en.pct);
+                const sW = Number((oW * sc).toFixed(2));
+                const sH = Number((oH * sc).toFixed(2));
+                if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
+                    cx = mL;
+                    cTop = Number((cTop + rMax).toFixed(2));
+                    rMax = 0;
+                }
+                if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
+                    pages.push(Array.of());
+                    cx = mL;
+                    cTop = mT;
+                    rMax = 0;
+                }
+                pages.at(-1).push({ en, tX: cx, tY: cTop, sW, sH });
+                cx = Number((cx + sW).toFixed(2));
+                rMax = Math.max(rMax, sH);
+            }
+            const printScale = 2.5;
+            const frag = document.createDocumentFragment();
+            for (const pItems of pages) {
+                const cv = document.createElement('canvas');
+                cv.width = Math.round(pW * printScale);
+                cv.height = Math.round(pH * printScale);
+                const ctx = cv.getContext('2d');
+                ctx.scale(printScale, printScale);
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(0, 0, pW, pH);
+                for (const it of pItems) {
+                    const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
+                    if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 0.75;
+                    ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
+                }
+                frag.appendChild(cv);
+            }
+            printHost.replaceChildren(frag);
+            return true;
         };
         const updatePreview = async () => {
             if (prevTimer) clearTimeout(prevTimer);
