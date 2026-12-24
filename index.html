@@ -145,7 +145,10 @@
         try {
             const rec = await dbOp(PARSED_STORE, 'readonly', (st) => st.get(name));
             if (rec && rec.ver === PARSER_VER && Array.isArray(rec.rows)) {
-                const out = rec.rows;
+                const out = rec.rows.map((r) => ({
+                    ...r,
+                    cardRef: r.cardRef ? { ...r.cardRef, pageId: 0 } : null
+                }));
                 if (rec.dbg) out._dbg = rec.dbg;
                 return out;
             }
@@ -156,6 +159,7 @@
         memStore.delete(name);
         parsedCache.delete(name);
         fileVectorsCache.delete(name);
+        pageCache.clear();
         cardSpriteCache.clear();
         try { await dbOp(STORE_NAME, 'readwrite', (st) => st.delete(name)); } catch (e) {}
         try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(name)); } catch (e) {}
@@ -2669,6 +2673,7 @@
             if (ctrl.setValue) ctrl.setValue(v);
         };
         let prevTimer = null;
+        let previewSeq = 0;
         if (!uiState.previewDom) {
             const pBox = mk('div', { position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-prev-box' });
             const tBar = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6' });
@@ -2766,6 +2771,12 @@
                 } finally {
                     if (prevLoader) prevLoader.style.display = 'none';
                 }
+                const cleanupPrintHost = () => {
+                    const h = document.getElementById('qr-print-host');
+                    if (h) h.textContent = '';
+                    window.removeEventListener('afterprint', cleanupPrintHost);
+                };
+                window.addEventListener('afterprint', cleanupPrintHost);
                 window.print();
             });
             const btnSave = mkToolBtn('Сохранить PDF', Array.of(svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }), svgEl('polyline', { points: '7 10 12 15 17 10' }), svgEl('line', { x1: '12', y1: '15', x2: '12', y2: '3' })), async () => {
@@ -3201,6 +3212,7 @@
         };
         const updatePreview = async () => {
             if (prevTimer) clearTimeout(prevTimer);
+            const pSeq = ++previewSeq;
             const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
             if (!activeForPdf.length) {
                 if (uiState && uiState.currentPdfUrl) {
@@ -3218,8 +3230,10 @@
             }
             if (prevLoader) prevLoader.style.display = 'flex';
             prevTimer = setTimeout(async () => {
+                if (pSeq !== previewSeq) return;
                 prevState.dirty = false;
                 const built = await buildPdfBlobForActive(activeForPdf);
+                if (pSeq !== previewSeq) return;
                 if (!built) {
                     mountEmptyPreview();
                     return;
@@ -4056,6 +4070,9 @@
             statusLbl.textContent = `Загрузка магазина ${shopId}...`;
             await new Promise((r) => setTimeout(r, 30));
             try {
+                pageCache.clear();
+                fileVectorsCache.clear();
+                cardSpriteCache.clear();
                 if (shopUiState.currentPdfUrl) {
                     URL.revokeObjectURL(shopUiState.currentPdfUrl);
                     shopUiState.currentPdfUrl = null;
