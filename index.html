@@ -2674,7 +2674,7 @@
             const tBar = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6' });
             const titleGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '8px' });
             const titleLbl = mk('span', { color: ACCENT, fontWeight: '700', fontSize: '12px', userSelect: 'none' }, { textContent: 'Предпросмотр' });
-            const defaultMode = window.innerWidth <= 900 ? 'canvas' : 'iframe';
+            const defaultMode = 'canvas';
             const btnModeSwitch = mk('button', {
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                 height: '22px', padding: '0 8px', background: '#1e1e26', color: '#ccc',
@@ -2682,7 +2682,7 @@
                 fontFamily: 'monospace', fontSize: '11px', fontWeight: '700'
             }, {
                 type: 'button',
-                textContent: defaultMode === 'iframe' ? 'PDF' : 'Canvas',
+                textContent: 'Canvas',
                 title: 'Переключить режим предпросмотра (PDF / Canvas). Сбрасывает галочки в карточках.'
             });
             btnModeSwitch.onmouseenter = () => { btnModeSwitch.style.borderColor = ACCENT; btnModeSwitch.style.color = ACCENT; };
@@ -3164,29 +3164,16 @@
             mountEmptyPreview();
             refreshSavedCardsUi(false);
         };
-        const renderIframePreview = (nextUrl, pagesCount, container, loaderEl) => {
+        const renderIframePreview = (nextUrl, container, loaderEl) => {
             container.textContent = '';
-            const shell = mk('div', {
-                width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
-                background: '#18181f', overflow: 'hidden'
-            }, { className: 'qr-prev-shell' });
-            const stickyBar = mk('div', {
-                fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace',
-                textAlign: 'center', padding: '5px 8px', background: '#18181f',
-                borderBottom: '1px solid #2b2b34', flexShrink: '0', userSelect: 'none'
-            }, {
-                className: 'qr-prev-sticky-lbl',
-                textContent: `Лист 1 из ${pagesCount}`
-            });
             const frame = mk('iframe', {
-                width: '100%', flex: '1', minHeight: '0', border: 'none',
+                width: '100%', height: '100%', border: 'none',
                 background: '#1e1e24', display: 'block'
             }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
             frame.onload = () => {
                 if (loaderEl) loaderEl.style.display = 'none';
             };
-            shell.append(stickyBar, frame);
-            container.appendChild(shell);
+            container.appendChild(frame);
             if (loaderEl) loaderEl.style.display = 'none';
         };
         const matchesSearch = (label) => {
@@ -3239,14 +3226,7 @@
                 }
                 const { blob, nextUrl } = built;
                 if (prevState.mode === 'iframe') {
-                    let totalPages = 1;
-                    try {
-                        const buf = await blob.arrayBuffer();
-                        const txt = new TextDecoder('latin1').decode(new Uint8Array(buf));
-                        const mCount = txt.match(/\/Type\s*\/Pages\b[^>]*\/Count\s+(\d+)/);
-                        if (mCount) totalPages = parseInt(mCount[1], 10) || 1;
-                    } catch (e) {}
-                    renderIframePreview(nextUrl, totalPages, prevBody, prevLoader);
+                    renderIframePreview(nextUrl, prevBody, prevLoader);
                 } else {
                     await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
                 }
