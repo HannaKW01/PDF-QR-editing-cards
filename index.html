@@ -2938,11 +2938,10 @@
                     const pageH = ref.pageH || (pageCv.height / renderScale);
                     const oW = Math.max(1, box.x2 - box.x1);
                     const oH = Math.max(1, box.y2 - box.y1);
-                    const inset = Math.max(2, Math.ceil(1.2 * renderScale));
-                    const sx = Math.max(0, Math.round(box.x1 * renderScale) + inset);
-                    const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale) + inset);
-                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale) - inset * 2));
-                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale) - inset * 2));
+                    const sx = Math.max(0, Math.round(box.x1 * renderScale));
+                    const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale));
+                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale)));
+                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale)));
                     const sc = getCardScale(ref, c.pct);
                     const outW = Math.max(1, Math.round(oW * sc * renderScale));
                     const outH = Math.max(1, Math.round(oH * sc * renderScale));
@@ -3111,42 +3110,15 @@
                     ctx.scale(scale * dpr, scale * dpr);
                     ctx.fillStyle = '#fff';
                     ctx.fillRect(0, 0, pW, pH);
-                    const totSc = scale * dpr;
-                    const lineW = Math.max(1, Math.round(0.75 * totSc));
-                    const halfL = Math.floor(lineW / 2);
-                    const snapAxes = (vals) => {
-                        const sorted = Array.from(new Set(vals)).sort((a, b) => a - b);
-                        const map = new Map();
-                        let anchor = null;
-                        let anchorPx = 0;
-                        for (const v of sorted) {
-                            if (anchor === null || Math.abs(v - anchor) > 0.35) {
-                                anchor = v;
-                                anchorPx = Math.round(v * totSc);
-                            }
-                            map.set(v, anchorPx);
-                        }
-                        return map;
-                    };
-                    const xVals = Array.of(), yVals = Array.of();
-                    for (const it of pItems) {
-                        xVals.push(it.tX, Number((it.tX + it.sW).toFixed(2)));
-                        yVals.push(it.tY, Number((it.tY + it.sH).toFixed(2)));
-                    }
-                    const xMap = snapAxes(xVals);
-                    const yMap = snapAxes(yVals);
-                    ctx.save();
-                    ctx.setTransform(1, 0, 0, 1, 0, 0);
                     for (const it of pItems) {
                         const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
-                        if (!sprite) continue;
-                        const x1 = xMap.get(it.tX);
-                        const y1 = yMap.get(it.tY);
-                        const x2 = xMap.get(Number((it.tX + it.sW).toFixed(2)));
-                        const y2 = yMap.get(Number((it.tY + it.sH).toFixed(2)));
-                        ctx.drawImage(sprite, x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
+                        if (sprite) {
+                            ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
+                        }
+                        ctx.strokeStyle = '#000';
+                        ctx.lineWidth = 0.75;
+                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
-                    ctx.fillStyle = '#000';
                     for (const it of pItems) {
                         const x1 = xMap.get(it.tX) - halfL;
                         const y1 = yMap.get(it.tY) - halfL;
