@@ -2773,6 +2773,10 @@
                 const cleanupPrintHost = () => {
                     const h = document.getElementById('qr-print-host');
                     if (h) {
+                        h.querySelectorAll('canvas').forEach((c) => {
+                            c.width = 0;
+                            c.height = 0;
+                        });
                         if (Array.isArray(h._blobUrls)) {
                             for (const u of h._blobUrls) URL.revokeObjectURL(u);
                             h._blobUrls = null;
@@ -3254,8 +3258,38 @@
                 cx = Number((cx + sW).toFixed(2));
                 rMax = Math.max(rMax, sH);
             }
+            const isMobile = window.innerWidth <= 900;
             const printScale = 2.5;
             const frag = document.createDocumentFragment();
+            if (isMobile) {
+                for (const doc of sourcePdfDocCache.values()) {
+                    try { doc.cleanup(); } catch (e) {}
+                }
+                sourcePdfDocCache.clear();
+                for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                    const pItems = pages[pIdx];
+                    const cv = document.createElement('canvas');
+                    cv.width = Math.round(pW * printScale);
+                    cv.height = Math.round(pH * printScale);
+                    const ctx = cv.getContext('2d');
+                    ctx.scale(printScale, printScale);
+                    ctx.fillStyle = '#fff';
+                    ctx.fillRect(0, 0, pW, pH);
+                    for (const it of pItems) {
+                        const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
+                        if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
+                        ctx.strokeStyle = '#000';
+                        ctx.lineWidth = 0.75;
+                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
+                    }
+                    frag.appendChild(cv);
+                    if (pIdx > 0 && pIdx % 4 === 0) {
+                        await new Promise((r) => setTimeout(r, 0));
+                    }
+                }
+                printHost.replaceChildren(frag);
+                return true;
+            }
             const workCv = document.createElement('canvas');
             workCv.width = Math.round(pW * printScale);
             workCv.height = Math.round(pH * printScale);
