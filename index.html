@@ -3259,7 +3259,7 @@
                 rMax = Math.max(rMax, sH);
             }
             const isMobile = window.innerWidth <= 900;
-            const printScale = 2.5;
+            const printScale = isMobile ? 2.0 : 2.5;
             const frag = document.createDocumentFragment();
             if (isMobile) {
                 for (const doc of sourcePdfDocCache.values()) {
