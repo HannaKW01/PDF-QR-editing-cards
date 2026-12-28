@@ -3266,15 +3266,33 @@
                     try { doc.cleanup(); } catch (e) {}
                 }
                 sourcePdfDocCache.clear();
+                const workCv = document.createElement('canvas');
+                workCv.width = Math.round(pW * printScale);
+                workCv.height = Math.round(pH * printScale);
+                const ctx = workCv.getContext('2d', { alpha: false });
+                const blobUrls = Array.of();
+                const toReadyImg = (cv) => new Promise((res) => {
+                    cv.toBlob(async (b) => {
+                        const imgEl = document.createElement('img');
+                        if (b) {
+                            const u = URL.createObjectURL(b);
+                            blobUrls.push(u);
+                            imgEl.src = u;
+                        } else {
+                            imgEl.src = cv.toDataURL('image/png');
+                        }
+                        try {
+                            if (imgEl.decode) await imgEl.decode();
+                        } catch (e) {}
+                        res(imgEl);
+                    }, 'image/png');
+                });
                 for (let pIdx = 0; pIdx < pages.length; pIdx++) {
                     const pItems = pages[pIdx];
-                    const cv = document.createElement('canvas');
-                    cv.width = Math.round(pW * printScale);
-                    cv.height = Math.round(pH * printScale);
-                    const ctx = cv.getContext('2d');
-                    ctx.scale(printScale, printScale);
+                    ctx.setTransform(1, 0, 0, 1, 0, 0);
                     ctx.fillStyle = '#fff';
-                    ctx.fillRect(0, 0, pW, pH);
+                    ctx.fillRect(0, 0, workCv.width, workCv.height);
+                    ctx.scale(printScale, printScale);
                     for (const it of pItems) {
                         const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
                         if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
@@ -3282,11 +3300,17 @@
                         ctx.lineWidth = 0.75;
                         ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
-                    frag.appendChild(cv);
-                    if (pIdx > 0 && pIdx % 4 === 0) {
+                    const imgEl = await toReadyImg(workCv);
+                    frag.appendChild(imgEl);
+                    if (pIdx % 2 === 1) {
                         await new Promise((r) => setTimeout(r, 0));
                     }
                 }
+                workCv.width = 0;
+                workCv.height = 0;
+                cardSpriteCache.clear();
+                for (const c of activeForPdf) c.previewCanvas = null;
+                printHost._blobUrls = blobUrls;
                 printHost.replaceChildren(frag);
                 return true;
             }
