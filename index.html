@@ -2729,16 +2729,29 @@
                 if ((!state.lastBlob || !state.url || state.dirty) && state.ensurePdf) await state.ensurePdf();
                 if (!state.lastBlob || !state.url) return;
                 if (state.mode === 'iframe') {
-                    const pFrame = mk('iframe', { position: 'fixed', width: '0', height: '0', border: '0', opacity: '0', pointerEvents: 'none' }, { src: state.url });
+                    const oldFrame = document.getElementById('qr-pdf-print-frame');
+                    if (oldFrame) oldFrame.remove();
+                    const pFrame = mk('iframe', {
+                        position: 'fixed', left: '-9999px', top: '0',
+                        width: '794px', height: '1123px', border: '0',
+                        opacity: '0', pointerEvents: 'none'
+                    }, { id: 'qr-pdf-print-frame', src: state.url });
+                    const cleanupPdfFrame = () => {
+                        window.removeEventListener('afterprint', cleanupPdfFrame);
+                        setTimeout(() => { if (pFrame.parentNode) pFrame.remove(); }, 500);
+                    };
                     pFrame.onload = () => {
-                        try {
-                            pFrame.contentWindow.focus();
-                            pFrame.contentWindow.print();
-                        } catch (err) {
-                            const win = window.open(state.url, '_blank');
-                            if (win) win.focus();
-                        }
-                        setTimeout(() => pFrame.remove(), 60000);
+                        setTimeout(() => {
+                            window.addEventListener('afterprint', cleanupPdfFrame);
+                            try {
+                                pFrame.contentWindow.focus();
+                                pFrame.contentWindow.print();
+                            } catch (err) {
+                                cleanupPdfFrame();
+                                const win = window.open(state.url, '_blank');
+                                if (win) win.focus();
+                            }
+                        }, 200);
                     };
                     document.body.appendChild(pFrame);
                     return;
@@ -3236,14 +3249,16 @@
             }
             const printScale = 2.5;
             const frag = document.createDocumentFragment();
-            for (const pItems of pages) {
-                const cv = document.createElement('canvas');
-                cv.width = Math.round(pW * printScale);
-                cv.height = Math.round(pH * printScale);
-                const ctx = cv.getContext('2d');
-                ctx.scale(printScale, printScale);
+            const workCv = document.createElement('canvas');
+            workCv.width = Math.round(pW * printScale);
+            workCv.height = Math.round(pH * printScale);
+            const ctx = workCv.getContext('2d');
+            for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const pItems = pages[pIdx];
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
                 ctx.fillStyle = '#fff';
-                ctx.fillRect(0, 0, pW, pH);
+                ctx.fillRect(0, 0, workCv.width, workCv.height);
+                ctx.scale(printScale, printScale);
                 for (const it of pItems) {
                     const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
                     if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
@@ -3251,8 +3266,15 @@
                     ctx.lineWidth = 0.75;
                     ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                 }
-                frag.appendChild(cv);
+                const imgEl = document.createElement('img');
+                imgEl.src = workCv.toDataURL('image/png');
+                frag.appendChild(imgEl);
+                if (pIdx > 0 && pIdx % 5 === 0) {
+                    await new Promise((r) => setTimeout(r, 0));
+                }
             }
+            workCv.width = 0;
+            workCv.height = 0;
             printHost.replaceChildren(frag);
             return true;
         };
@@ -3791,14 +3813,14 @@
                     display: block !important;
                     width: 100% !important;
                 }
-                #qr-print-host canvas {
+                #qr-print-host img, #qr-print-host canvas {
                     display: block !important;
                     width: 210mm !important;
                     height: 297mm !important;
                     page-break-after: always !important;
                     break-after: page !important;
                 }
-                #qr-print-host canvas:last-child {
+                #qr-print-host img:last-child, #qr-print-host canvas:last-child {
                     page-break-after: auto !important;
                     break-after: auto !important;
                 }
