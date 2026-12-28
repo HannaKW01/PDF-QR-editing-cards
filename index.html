@@ -2772,7 +2772,13 @@
                 }
                 const cleanupPrintHost = () => {
                     const h = document.getElementById('qr-print-host');
-                    if (h) h.textContent = '';
+                    if (h) {
+                        if (Array.isArray(h._blobUrls)) {
+                            for (const u of h._blobUrls) URL.revokeObjectURL(u);
+                            h._blobUrls = null;
+                        }
+                        h.textContent = '';
+                    }
                     window.removeEventListener('afterprint', cleanupPrintHost);
                 };
                 window.addEventListener('afterprint', cleanupPrintHost);
@@ -3222,6 +3228,7 @@
             if (!valid.length) return false;
             const uniqueList = Array.from(new Map(valid.map((c) => [getCardSpriteKey(c), c])).values());
             await prepareCardSprites(uniqueList, null);
+            renderedSourcePageCache.clear();
             const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
             const pages = Array.of(Array.of());
             let cx = mL, cTop = mT, rMax = 0;
@@ -3253,6 +3260,15 @@
             workCv.width = Math.round(pW * printScale);
             workCv.height = Math.round(pH * printScale);
             const ctx = workCv.getContext('2d');
+            const blobUrls = Array.of();
+            const canvasToBlobUrl = (cv) => new Promise((res) => {
+                cv.toBlob((b) => {
+                    if (!b) { res(cv.toDataURL('image/png')); return; }
+                    const u = URL.createObjectURL(b);
+                    blobUrls.push(u);
+                    res(u);
+                }, 'image/png');
+            });
             for (let pIdx = 0; pIdx < pages.length; pIdx++) {
                 const pItems = pages[pIdx];
                 ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3267,14 +3283,15 @@
                     ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                 }
                 const imgEl = document.createElement('img');
-                imgEl.src = workCv.toDataURL('image/png');
+                imgEl.src = await canvasToBlobUrl(workCv);
                 frag.appendChild(imgEl);
-                if (pIdx > 0 && pIdx % 5 === 0) {
+                if (pIdx > 0 && pIdx % 4 === 0) {
                     await new Promise((r) => setTimeout(r, 0));
                 }
             }
             workCv.width = 0;
             workCv.height = 0;
+            printHost._blobUrls = blobUrls;
             printHost.replaceChildren(frag);
             return true;
         };
