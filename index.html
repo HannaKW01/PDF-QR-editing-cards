@@ -2475,23 +2475,13 @@
             allChk.checked = inPdfCount === visibleItems.length;
             allChk.indeterminate = inPdfCount > 0 && inPdfCount < visibleItems.length;
         };
-        const render = (items) => {
-            rowChks.clear();
+        let renderedCount = 0;
+        let currentVisible = Array.of();
+        const appendRowsSlice = (startIdx, endIdx) => {
             const frag = document.createDocumentFragment();
-            const q = getSearchQuery ? getSearchQuery() : '';
-            const visibleItems = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
-            if (!visibleItems.length) {
-                tbody.textContent = '';
-                allChk.checked = false;
-                allChk.indeterminate = false;
-                allChk.disabled = true;
-                return;
-            }
-            allChk.disabled = false;
-            const inPdfCount = visibleItems.filter((x) => x.inPdf).length;
-            allChk.checked = inPdfCount === visibleItems.length;
-            allChk.indeterminate = inPdfCount > 0 && inPdfCount < visibleItems.length;
-            visibleItems.forEach((en, idx) => {
+            const limit = Math.min(currentVisible.length, endIdx);
+            for (let idx = startIdx; idx < limit; idx++) {
+                const en = currentVisible[idx];
                 const bg = idx % 2 === 0 ? '#121216' : '#17171d';
                 const tr = mk('tr', { background: bg });
                 const tdB = { padding: '4px 4px', borderBottom: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' };
@@ -2529,13 +2519,9 @@
                 const getOrRenderSprite = async () => {
                     const key = getCardSpriteKey(en);
                     if (en.previewCanvas) return en.previewCanvas;
-                    if (cardSpriteCache.has(key)) {
-                        en.previewCanvas = cardSpriteCache.get(key);
-                        return en.previewCanvas;
-                    }
+                    if (cardSpriteCache.has(key)) return cardSpriteCache.get(key);
                     if (onRequestCardSprite) {
                         const sp = await onRequestCardSprite(en);
-                        if (sp) en.previewCanvas = sp;
                         return sp;
                     }
                     return null;
@@ -2586,8 +2572,34 @@
                 }));
                 tr.append(tdC, tdName, tdQty, tdDel);
                 frag.appendChild(tr);
-            });
-            tbody.replaceChildren(frag);
+            }
+            if (startIdx === 0) tbody.replaceChildren(frag);
+            else tbody.appendChild(frag);
+            renderedCount = limit;
+        };
+        yScroll.onscroll = () => {
+            if (renderedCount >= currentVisible.length) return;
+            if (yScroll.scrollTop + yScroll.clientHeight >= yScroll.scrollHeight - 220) {
+                appendRowsSlice(renderedCount, renderedCount + 80);
+            }
+        };
+        const render = (items) => {
+            rowChks.clear();
+            const q = getSearchQuery ? getSearchQuery() : '';
+            currentVisible = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
+            renderedCount = 0;
+            if (!currentVisible.length) {
+                tbody.textContent = '';
+                allChk.checked = false;
+                allChk.indeterminate = false;
+                allChk.disabled = true;
+                return;
+            }
+            allChk.disabled = false;
+            const inPdfCount = currentVisible.filter((x) => x.inPdf).length;
+            allChk.checked = inPdfCount === currentVisible.length;
+            allChk.indeterminate = inPdfCount > 0 && inPdfCount < currentVisible.length;
+            appendRowsSlice(0, 80);
         };
         return { el: selW, render, syncChecks };
     }
@@ -3003,8 +3015,16 @@
                     sCtx.fillRect(0, 0, outW, outH);
                     sCtx.drawImage(pageCv, sx, sy, sw, sh, 0, 0, outW, outH);
                     const key = getCardSpriteKey(c);
+                    const isMob = window.innerWidth <= 900;
+                    const maxSprites = isMob ? 60 : 400;
+                    if (cardSpriteCache.size >= maxSprites) {
+                        const oldKey = cardSpriteCache.keys().next().value;
+                        const oldCv = cardSpriteCache.get(oldKey);
+                        if (oldCv) { oldCv.width = 0; oldCv.height = 0; }
+                        cardSpriteCache.delete(oldKey);
+                    }
                     cardSpriteCache.set(key, sprite);
-                    c.previewCanvas = sprite;
+                    c.previewCanvas = isMob ? null : sprite;
                 }
             }
         };
@@ -3371,7 +3391,7 @@
         const addSlotCardsToSaved = (slotsList, ignoreCheck = false) => {
             if (!uiState || !activeShop) return;
             let changed = false, needPdfRefresh = false;
-            const addedForSprites = Array.of();
+            const existingMap = new Map(uiState.savedCards.map((x) => [`${x.title}||${x.orient}||${Number(x.pct)}`, x]));
             for (const { p, slotObj, slotSt } of slotsList) {
                 if (!slotObj || (!ignoreCheck && !slotSt.checked)) continue;
                 const b = p.label || '—', both = Boolean(p.start && p.finish);
@@ -3381,7 +3401,8 @@
                     if (!slotObj[orient]) continue;
                     const pctVal = orient === 'v' ? slotSt.vPct : slotSt.hPct;
                     const cardItem = slotObj[orient];
-                    const existing = uiState.savedCards.find((x) => x.title === t && x.orient === orient && Number(x.pct) === Number(pctVal));
+                    const mapKey = `${t}||${orient}||${Number(pctVal)}`;
+                    const existing = existingMap.get(mapKey);
                     if (existing) {
                         const cur = Math.min(99, Math.max(1, Number(existing.count) || 1));
                         if (cur < 99) {
@@ -3391,9 +3412,6 @@
                             existing.sourceFile = cardItem.sourceFile || existing.sourceFile;
                             changed = true;
                             if (existing.inPdf) needPdfRefresh = true;
-                        }
-                        if (!existing.previewCanvas && !cardSpriteCache.has(getCardSpriteKey(existing))) {
-                            addedForSprites.push(existing);
                         }
                     } else {
                         const newEntry = {
@@ -3409,12 +3427,8 @@
                             savedCardRef: cardItem.cardRef ? { pageId: cardItem.cardRef.pageId, pageNum: cardItem.cardRef.pageNum || 1, box: cardItem.cardRef.box } : null,
                             previewCanvas: null
                         };
-                        if (cardSpriteCache.has(getCardSpriteKey(newEntry))) {
-                            newEntry.previewCanvas = cardSpriteCache.get(getCardSpriteKey(newEntry));
-                        } else {
-                            addedForSprites.push(newEntry);
-                        }
                         uiState.savedCards.push(newEntry);
+                        existingMap.set(mapKey, newEntry);
                         changed = true;
                     }
                 }
@@ -3422,9 +3436,6 @@
             if (changed) {
                 saveShopCards(activeShop, uiState.savedCards);
                 refreshSavedCardsUi(needPdfRefresh);
-                if (addedForSprites.length) {
-                    setTimeout(() => { prepareCardSprites(addedForSprites, null).catch(() => {}); }, 25);
-                }
             }
         };
         let fltCtrl = null;
