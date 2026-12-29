@@ -2477,6 +2477,20 @@
         };
         let renderedCount = 0;
         let currentVisible = Array.of();
+        const ROW_H_EST = 29;
+        const selSpacerTr = mk('tr', { display: 'none', pointerEvents: 'none' });
+        const selSpacerTd = mk('td', { padding: '0', border: 'none', height: '0px' }, { colSpan: 4 });
+        selSpacerTr.appendChild(selSpacerTd);
+        const syncSelSpacer = () => {
+            const rem = Math.max(0, currentVisible.length - renderedCount);
+            if (rem > 0) {
+                selSpacerTd.style.height = `${rem * ROW_H_EST}px`;
+                selSpacerTr.style.display = 'table-row';
+            } else {
+                selSpacerTd.style.height = '0px';
+                selSpacerTr.style.display = 'none';
+            }
+        };
         const appendRowsSlice = (startIdx, endIdx) => {
             const frag = document.createDocumentFragment();
             const limit = Math.min(currentVisible.length, endIdx);
@@ -2573,14 +2587,20 @@
                 tr.append(tdC, tdName, tdQty, tdDel);
                 frag.appendChild(tr);
             }
-            if (startIdx === 0) tbody.replaceChildren(frag);
-            else tbody.appendChild(frag);
+            if (startIdx === 0) {
+                frag.appendChild(selSpacerTr);
+                tbody.replaceChildren(frag);
+            } else {
+                tbody.insertBefore(frag, selSpacerTr);
+            }
             renderedCount = limit;
+            syncSelSpacer();
         };
         yScroll.onscroll = () => {
             if (renderedCount >= currentVisible.length) return;
-            if (yScroll.scrollTop + yScroll.clientHeight >= yScroll.scrollHeight - 220) {
-                appendRowsSlice(renderedCount, renderedCount + 80);
+            const needRows = Math.ceil((yScroll.scrollTop + yScroll.clientHeight + 260) / ROW_H_EST);
+            if (needRows > renderedCount) {
+                appendRowsSlice(renderedCount, Math.max(renderedCount + 80, needRows + 40));
             }
         };
         const render = (items) => {
@@ -2639,21 +2659,28 @@
             };
             return { s: makeSlotState(p.start, 'start'), f: makeSlotState(p.finish, 'finish') };
         });
-        const allCbs = Array.of();
         let hdrCb = null, hdrPlusBtn = null, selBox = null, hdrOrBtn = null, hdrPctCtrl = null;
         const syncH = () => {
-            const enList = allCbs.filter((c) => !c.disabled);
             if (!hdrCb) return;
-            if (!enList.length) {
+            let enCount = 0, chkCount = 0;
+            rows.forEach((p, i) => {
+                if (!matchesSearch(p.label || '—')) return;
+                for (const [slot, sSt] of Array.of([p.start, st.at(i).s], [p.finish, st.at(i).f])) {
+                    if (slot && hasOrientCard(slot, sSt.orient)) {
+                        enCount++;
+                        if (sSt.checked) chkCount++;
+                    }
+                }
+            });
+            if (!enCount) {
                 hdrCb.checked = false; hdrCb.indeterminate = false; hdrCb.disabled = true;
                 if (hdrPlusBtn) hdrPlusBtn.setEnabled(false);
                 return;
             }
             hdrCb.disabled = false;
-            const cnt = enList.filter((x) => x.checked).length;
-            hdrCb.checked = cnt === enList.length;
-            hdrCb.indeterminate = cnt > 0 && cnt < enList.length;
-            if (hdrPlusBtn) hdrPlusBtn.setEnabled(cnt > 0);
+            hdrCb.checked = chkCount === enCount;
+            hdrCb.indeterminate = chkCount > 0 && chkCount < enCount;
+            if (hdrPlusBtn) hdrPlusBtn.setEnabled(chkCount > 0);
         };
         const syncHOr = () => {
             if (!hdrOrBtn) return;
@@ -3617,10 +3644,11 @@
             } else if (c.chk) {
                 hdrCb = makeChkBox('Выбрать все доступные карточки', false, (chk) => {
                     rows.forEach((p, i) => {
+                        if (!matchesSearch(p.label || '—')) return;
                         for (const [slot, sSt] of Array.of([p.start, st.at(i).s], [p.finish, st.at(i).f])) {
-                            if (slot && sSt.cb && !sSt.cb.disabled) {
+                            if (slot && hasOrientCard(slot, sSt.orient)) {
                                 sSt.checked = chk;
-                                sSt.cb.checked = chk;
+                                if (sSt.cb) sSt.cb.checked = chk;
                             }
                         }
                     });
@@ -3707,7 +3735,6 @@
                 tdPct.appendChild(pctCtrl.el);
                 const cb = makeChkBox('Выбрать карточку', slotSt.checked, (chk) => { slotSt.checked = chk; updUi(); });
                 slotSt.cb = cb;
-                allCbs.push(cb);
                 tdChk.appendChild(cb);
                 const hasOrient = hasOrientCard(slotObj, slotSt.orient);
                 const pBtn = makePlusBtn('Сохранить карточку (можно нажимать повторно для копий)', hasOrient, () => {
@@ -3718,14 +3745,33 @@
             }
             tr.append(tdSide, tdI, tdOr, tdPct, tdChk, tdPlus);
         };
-        const renderMainRows = () => {
+        const MAIN_ROW_H_EST = 29;
+        let mainVisIndices = Array.of();
+        let mainVisPrefixTr = Array.of(0);
+        let mainRenderedCount = 0;
+        const mainSpacerTr = mk('tr', { display: 'none', pointerEvents: 'none' });
+        const mainSpacerTd = mk('td', { padding: '0', border: 'none', height: '0px' }, { colSpan: 7 });
+        mainSpacerTr.appendChild(mainSpacerTd);
+        const syncMainSpacer = () => {
+            const totalTr = mainVisPrefixTr[mainVisIndices.length] || 0;
+            const doneTr = mainVisPrefixTr[mainRenderedCount] || 0;
+            const remTr = Math.max(0, totalTr - doneTr);
+            if (remTr > 0) {
+                mainSpacerTd.style.height = `${remTr * MAIN_ROW_H_EST}px`;
+                mainSpacerTr.style.display = 'table-row';
+            } else {
+                mainSpacerTd.style.height = '0px';
+                mainSpacerTr.style.display = 'none';
+            }
+        };
+        const appendMainSlice = (startVisIdx, endVisIdx) => {
             const frag = document.createDocumentFragment();
-            allCbs.length = 0;
-            let visRowIdx = 0;
-            rows.forEach((p, i) => {
+            const limit = Math.min(mainVisIndices.length, endVisIdx);
+            for (let visIdx = startVisIdx; visIdx < limit; visIdx++) {
+                const i = mainVisIndices[visIdx];
+                const p = rows[i];
                 const b = p.label || '—';
-                if (!matchesSearch(b)) return;
-                const bg = (visRowIdx++) % 2 === 0 ? '#121216' : '#17171d';
+                const bg = visIdx % 2 === 0 ? '#121216' : '#17171d';
                 const hasPair = Boolean(p.start && p.finish);
                 const slotsToRender = Array.of();
                 if (p.start) slotsToRender.push({ obj: p.start, st: st.at(i).s, title: hasPair ? `${b} (старт)` : b, tag: (hasPair || p.start.hasSide) ? 'СТАРТ' : '' });
@@ -3742,9 +3788,46 @@
                     fillSlotCells(tr, p, item.obj, item.st, item.title, item.tag, sIdx === span - 1);
                     frag.appendChild(tr);
                 });
-            });
-            tbody.replaceChildren(frag);
+            }
+            if (startVisIdx === 0) {
+                frag.appendChild(mainSpacerTr);
+                tbody.replaceChildren(frag);
+            } else {
+                tbody.insertBefore(frag, mainSpacerTr);
+            }
+            mainRenderedCount = limit;
+            syncMainSpacer();
             updUi(false);
+        };
+        yScroll.onscroll = () => {
+            if (mainRenderedCount >= mainVisIndices.length) return;
+            const needTr = Math.ceil((yScroll.scrollTop + yScroll.clientHeight + 260) / MAIN_ROW_H_EST);
+            const curTr = mainVisPrefixTr[mainRenderedCount] || 0;
+            if (needTr > curTr) {
+                let targetVis = mainRenderedCount;
+                while (targetVis < mainVisIndices.length && mainVisPrefixTr[targetVis] < needTr + 40) {
+                    targetVis++;
+                }
+                appendMainSlice(mainRenderedCount, Math.max(mainRenderedCount + 80, targetVis));
+            }
+        };
+        const renderMainRows = () => {
+            mainVisIndices = Array.of();
+            mainVisPrefixTr = Array.of(0);
+            rows.forEach((p, i) => {
+                const b = p.label || '—';
+                if (!matchesSearch(b)) return;
+                mainVisIndices.push(i);
+                const trCount = ((p.start ? 1 : 0) + (p.finish ? 1 : 0)) || 1;
+                mainVisPrefixTr.push(mainVisPrefixTr[mainVisPrefixTr.length - 1] + trCount);
+            });
+            mainRenderedCount = 0;
+            if (!mainVisIndices.length) {
+                tbody.textContent = '';
+                updUi(false);
+                return;
+            }
+            appendMainSlice(0, 80);
         };
         renderMainRows();
         tbl.appendChild(tbody); yScroll.appendChild(tbl);
