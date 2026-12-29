@@ -2679,9 +2679,10 @@
             const tBar = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6' });
             const titleGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '8px' });
             const titleLbl = mk('span', { color: ACCENT, fontWeight: '700', fontSize: '12px', userSelect: 'none' }, { textContent: 'Предпросмотр' });
+            const isMobileInit = window.innerWidth <= 900;
             const defaultMode = 'canvas';
             const btnModeSwitch = mk('button', {
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                display: isMobileInit ? 'none' : 'inline-flex', alignItems: 'center', justifyContent: 'center',
                 height: '22px', padding: '0 8px', background: '#1e1e26', color: '#ccc',
                 border: '1px solid #444', borderRadius: '4px', cursor: 'pointer',
                 fontFamily: 'monospace', fontSize: '11px', fontWeight: '700'
@@ -2707,20 +2708,11 @@
             const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, onModeSwitch: null, onSpoilerToggle: null, ensurePdf: null, dirty: false };
             btnModeSwitch.onclick = (e) => {
                 e.stopPropagation();
+                if (window.innerWidth <= 900) return;
                 state.mode = state.mode === 'iframe' ? 'canvas' : 'iframe';
                 btnModeSwitch.textContent = state.mode === 'iframe' ? 'PDF' : 'Canvas';
                 if (state.onModeSwitch) state.onModeSwitch(state.mode);
             };
-            const btnOpen = mkToolBtn('Открыть в новой вкладке', Array.of(svgEl('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }), svgEl('polyline', { points: '15 3 21 3 21 9' }), svgEl('line', { x1: '10', y1: '14', x2: '21', y2: '3' })), async () => {
-                if ((!state.url || state.dirty) && state.ensurePdf) await state.ensurePdf();
-                if (!state.url) return;
-                const win = window.open(state.url, '_blank');
-                if (win) {
-                    win.focus();
-                } else {
-                    alert('Браузер заблокировал всплывающее окно. Разрешите всплывающие окна для этой страницы.');
-                }
-            });
             const btnShare = mkToolBtn('Поделиться', Array.of(
                 svgEl('circle', { cx: '18', cy: '5', r: '3' }),
                 svgEl('circle', { cx: '6', cy: '12', r: '3' }),
@@ -2745,6 +2737,7 @@
                 svgEl('path', { d: 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2' }),
                 svgEl('rect', { x: '6', y: '14', width: '12', height: '8' })
             ), async () => {
+                if (window.innerWidth <= 900) return;
                 if ((!state.lastBlob || !state.url || state.dirty) && state.ensurePdf) await state.ensurePdf();
                 if (!state.lastBlob || !state.url) return;
                 if (state.mode === 'iframe') {
@@ -2796,10 +2789,6 @@
                             c.width = 0;
                             c.height = 0;
                         });
-                        if (Array.isArray(h._blobUrls)) {
-                            for (const u of h._blobUrls) URL.revokeObjectURL(u);
-                            h._blobUrls = null;
-                        }
                         h.textContent = '';
                     }
                     window.removeEventListener('afterprint', cleanupPrintHost);
@@ -2807,7 +2796,12 @@
                 window.addEventListener('afterprint', cleanupPrintHost);
                 window.print();
             });
-            const btnSave = mkToolBtn('Сохранить PDF', Array.of(svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }), svgEl('polyline', { points: '7 10 12 15 17 10' }), svgEl('line', { x1: '12', y1: '15', x2: '12', y2: '3' })), async () => {
+            if (isMobileInit) btnPrint.style.display = 'none';
+            const btnSave = mkToolBtn('Сохранить PDF', Array.of(
+                svgEl('path', { d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z' }),
+                svgEl('polyline', { points: '17 21 17 13 7 13 7 21' }),
+                svgEl('polyline', { points: '7 3 7 8 15 8' })
+            ), async () => {
                 if ((!state.lastBlob || state.dirty) && state.ensurePdf) await state.ensurePdf();
                 if (!state.lastBlob) return;
                 const dlUrl = URL.createObjectURL(state.lastBlob);
@@ -2815,13 +2809,27 @@
                 document.body.appendChild(a); a.click(); a.remove();
                 setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
             });
+            const btnOpen = mkToolBtn('Открыть в новой вкладке', Array.of(
+                svgEl('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }),
+                svgEl('polyline', { points: '15 3 21 3 21 9' }),
+                svgEl('line', { x1: '10', y1: '14', x2: '21', y2: '3' })
+            ), async () => {
+                if ((!state.url || state.dirty) && state.ensurePdf) await state.ensurePdf();
+                if (!state.url) return;
+                const win = window.open(state.url, '_blank');
+                if (win) {
+                    win.focus();
+                } else {
+                    alert('Браузер заблокировал всплывающее окно. Разрешите всплывающие окна для этой страницы.');
+                }
+            });
             const prevSpBtn = makeSpoilerBtn(spoilers.preview, (collapsed) => {
                 spoilers.preview = collapsed;
                 pBox.classList.toggle('is-collapsed', collapsed);
                 if (!collapsed && state.onSpoilerToggle) state.onSpoilerToggle();
             });
             if (spoilers.preview) pBox.classList.add('is-collapsed');
-            btnsGroup.append(btnOpen, btnShare, btnPrint, btnSave, prevSpBtn.el);
+            btnsGroup.append(btnShare, btnPrint, btnSave, btnOpen, prevSpBtn.el);
             tBar.append(titleGroup, btnsGroup);
             const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }, { className: 'qr-prev-wrap' });
             const pBody = mk('div', { flex: '1', minHeight: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121216', position: 'relative', overflow: 'hidden' }, { className: 'qr-prev-body' });
@@ -2838,79 +2846,14 @@
             pLoader.appendChild(pSpin);
             pWrap.append(pBody, pLoader);
             pBox.append(tBar, pWrap);
-            const canMobileCanvasPrint = (cardsList) => {
-                if (!Array.isArray(cardsList) || !cardsList.length) return true;
-                const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
-                const usableArea = (pW - mL * 2) * (pH - mT - mB);
-                const pageStats = Array.of({ area: 0, count: 0 });
-                let cx = mL, cTop = mT, rMax = 0;
-                for (const c of cardsList) {
-                    const ref = (c && c.item && c.item.cardRef) || (c && c.savedCardRef);
-                    if (!ref || !ref.box) continue;
-                    const oW = Math.max(1, ref.box.x2 - ref.box.x1);
-                    const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-                    const sc = getCardScale(ref, c.pct);
-                    const sW = Number((oW * sc).toFixed(2));
-                    const sH = Number((oH * sc).toFixed(2));
-                    const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
-                    for (let k = 0; k < qty; k++) {
-                        if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
-                            cx = mL;
-                            cTop = Number((cTop + rMax).toFixed(2));
-                            rMax = 0;
-                        }
-                        if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
-                            pageStats.push({ area: 0, count: 0 });
-                            cx = mL;
-                            cTop = mT;
-                            rMax = 0;
-                        }
-                        const curPg = pageStats[pageStats.length - 1];
-                        curPg.area += sW * sH;
-                        curPg.count += 1;
-                        cx = Number((cx + sW).toFixed(2));
-                        rMax = Math.max(rMax, sH);
-                    }
-                }
-                const ua = navigator.userAgent || '';
-                const isIos = /iPhone|iPad|iPod/i.test(ua);
-                const isYaBrowser = /YaBrowser/i.test(ua);
-                const isSamsung = /SamsungBrowser/i.test(ua);
-                const isFirefox = /Firefox|FxiOS/i.test(ua);
-                const devMem = Number(navigator.deviceMemory) || 6;
-                let browserFactor = 1.0;
-                if (isIos) browserFactor = 0.75;
-                else if (isYaBrowser) browserFactor = 0.90;
-                else if (isSamsung) browserFactor = 0.92;
-                else if (isFirefox) browserFactor = 0.82;
-                let memFactor = 1.0;
-                if (devMem <= 2) memFactor = 0.60;
-                else if (devMem <= 4) memFactor = 0.85;
-                else if (devMem >= 8) memFactor = 1.05;
-                const maxSafeBytes = Math.round(12500000 * browserFactor * memFactor);
-                let estBytes = 0;
-                for (const pg of pageStats) {
-                    const fillRatio = Math.min(1, pg.area / Math.max(1, usableArea));
-                    estBytes += 28000 + Math.round(125000 * fillRatio) + pg.count * 5500;
-                }
-                return estBytes <= maxSafeBytes;
-            };
-            const applyBtnVisual = (b, enabled) => {
-                b.disabled = !enabled;
-                b.style.background = enabled ? '#25252e' : '#1a1a20';
-                b.style.color = enabled ? '#e6e6e6' : '#555';
-                b.style.borderColor = enabled ? '#444' : '#2b2b34';
-                b.style.cursor = enabled ? 'pointer' : 'not-allowed';
-            };
-            const setToolsEnabled = (en, activeCards = null) => {
-                applyBtnVisual(btnOpen, en);
-                applyBtnVisual(btnShare, en);
-                applyBtnVisual(btnSave, en);
-                const mobileOverflow = en && window.innerWidth <= 900 && state.mode === 'canvas' && activeCards && !canMobileCanvasPrint(activeCards);
-                applyBtnVisual(btnPrint, en && !mobileOverflow);
-                btnPrint.title = mobileOverflow
-                    ? 'Слишком большой объём для печати Canvas на смартфоне — используйте кнопку «Поделиться»'
-                    : 'Печать';
+            const setToolsEnabled = (en) => {
+                Array.of(btnShare, btnPrint, btnSave, btnOpen).forEach((b) => {
+                    b.disabled = !en;
+                    b.style.background = en ? '#25252e' : '#1a1a20';
+                    b.style.color = en ? '#e6e6e6' : '#555';
+                    b.style.borderColor = en ? '#444' : '#2b2b34';
+                    b.style.cursor = en ? 'pointer' : 'not-allowed';
+                });
             };
             uiState.previewDom = { box: pBox, body: pBody, loader: pLoader, emptyMsg: eMsg, state, setToolsEnabled, prevSpBtn };
         }
@@ -3342,46 +3285,8 @@
                 cx = Number((cx + sW).toFixed(2));
                 rMax = Math.max(rMax, sH);
             }
-            const isMobile = window.innerWidth <= 900;
-            const printScale = isMobile ? 2.0 : 2.5;
+            const printScale = 2.5;
             const frag = document.createDocumentFragment();
-            if (isMobile) {
-                for (const doc of sourcePdfDocCache.values()) {
-                    try { doc.cleanup(); } catch (e) {}
-                }
-                sourcePdfDocCache.clear();
-                const workCv = document.createElement('canvas');
-                workCv.width = Math.round(pW * printScale);
-                workCv.height = Math.round(pH * printScale);
-                const ctx = workCv.getContext('2d', { alpha: false });
-                for (let pIdx = 0; pIdx < pages.length; pIdx++) {
-                    const pItems = pages[pIdx];
-                    ctx.setTransform(1, 0, 0, 1, 0, 0);
-                    ctx.fillStyle = '#fff';
-                    ctx.fillRect(0, 0, workCv.width, workCv.height);
-                    ctx.scale(printScale, printScale);
-                    for (const it of pItems) {
-                        const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
-                        if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
-                        ctx.strokeStyle = '#000';
-                        ctx.lineWidth = 0.75;
-                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
-                    }
-                    const imgEl = document.createElement('img');
-                    imgEl.src = workCv.toDataURL('image/jpeg', 0.92);
-                    frag.appendChild(imgEl);
-                    if (pIdx % 4 === 3) {
-                        await new Promise((r) => setTimeout(r, 0));
-                    }
-                }
-                workCv.width = 0;
-                workCv.height = 0;
-                cardSpriteCache.clear();
-                for (const c of activeForPdf) c.previewCanvas = null;
-                printHost.replaceChildren(frag);
-                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-                return true;
-            }
             for (const pItems of pages) {
                 const cv = document.createElement('canvas');
                 cv.width = Math.round(pW * printScale);
@@ -3415,7 +3320,7 @@
                 mountEmptyPreview();
                 return;
             }
-            setToolsEnabled(true, activeForPdf);
+            setToolsEnabled(true);
             prevState.dirty = true;
             if (window.innerWidth <= 900 && spoilers.preview) {
                 return;
@@ -3449,8 +3354,6 @@
                 uiState.savedCards.sort(cmpSavedCards);
                 if (selBox) selBox.render(uiState.savedCards);
             }
-            const activeNow = uiState.savedCards.filter((c) => c.inPdf && matchesSearch(c.title));
-            if (activeNow.length) setToolsEnabled(true, activeNow);
             if (shouldUpdatePdf) updatePreview();
         };
         const addSlotCardsToSaved = (slotsList, ignoreCheck = false) => {
