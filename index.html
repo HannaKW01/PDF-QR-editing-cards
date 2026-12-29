@@ -76,7 +76,7 @@
         const hRaw = (ref.box.y2 - ref.box.y1) * sc * 25.4 / 72;
         return (wRaw > 0 && hRaw > 0) ? `${formatMmNum(wRaw)}×${formatMmNum(hRaw)} мм.` : '';
     };
-    const defaultSpoilers = () => ({ filters: true, main: false, cards: false, preview: true });
+    const defaultSpoilers = () => ({ filters: false, main: false, cards: false, preview: false });
     let shopUiState = {
         shop: '',
         flt: { initialized: false },
@@ -2002,7 +2002,7 @@
         const clrBtn = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px',
             padding: '0', background: '#1e1e26', color: '#ccc', border: '1px solid #444', borderRadius: '4px', cursor: 'pointer'
-        }, { type: 'button', title: 'Очистить все настройки фильтра', className: 'qr-flt-action-btn' });
+        }, { type: 'button', title: 'Очистить все настройки фильтра' });
         const clrSvg = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
         clrSvg.append(
             svgEl('path', { d: 'M3 6h18' }),
@@ -2016,7 +2016,7 @@
             background: ACCENT, color: '#fff', border: 'none', borderRadius: '4px',
             padding: '4px 12px', height: '24px', fontSize: '11px', fontWeight: '700', cursor: 'pointer'
         }, { type: 'button', textContent: 'Применить', className: 'qr-flt-action-btn' });
-        const spBtn = makeSpoilerBtn(spoilerState ? spoilerState.filters : true, (collapsed) => {
+        const spBtn = makeSpoilerBtn(spoilerState ? spoilerState.filters : false, (collapsed) => {
             if (spoilerState) spoilerState.filters = collapsed;
             const box = tbl.closest('.qr-flt-box');
             if (box) box.classList.toggle('is-collapsed', collapsed);
@@ -2715,11 +2715,26 @@
         let previewSeq = 0;
         if (!uiState.previewDom) {
             const pBox = mk('div', { position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-prev-box' });
-            const tBar = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6' });
-            const titleGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '8px' });
-            const titleLbl = mk('span', { color: ACCENT, fontWeight: '700', fontSize: '12px', userSelect: 'none' }, { textContent: 'Предпросмотр' });
+            const tBar = mk('div', { display: 'flex', alignItems: 'stretch', justifyContent: 'space-between', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6', minHeight: '34px' });
+            const titleGroup = mk('div', { display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 10px', flex: '1', minWidth: '0' });
+            const titleLbl = mk('span', { color: '#4a4a58', fontWeight: '700', fontSize: '12px', userSelect: 'none', whiteSpace: 'nowrap' }, { textContent: 'Предпросмотр' });
             const isMobileInit = window.innerWidth <= 900;
             const defaultMode = 'canvas';
+            const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, enabled: true, onModeSwitch: null, onEnabledToggle: null, onSpoilerToggle: null, ensurePdf: null, dirty: false };
+            const btnPrevToggle = mk('button', {
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                width: '32px', height: '18px', padding: '2px',
+                background: ACCENT, border: '1px solid transparent', borderRadius: '999px',
+                cursor: 'pointer', flexShrink: '0', transition: 'background 0.15s'
+            }, {
+                type: 'button',
+                title: 'Включить или отключить предпросмотр'
+            });
+            const prevKnob = mk('span', {
+                display: 'block', width: '12px', height: '12px', borderRadius: '50%',
+                background: '#fff', transform: 'translateX(7px)', transition: 'transform 0.15s'
+            });
+            btnPrevToggle.appendChild(prevKnob);
             const btnModeSwitch = mk('button', {
                 display: isMobileInit ? 'none' : 'inline-flex', alignItems: 'center', justifyContent: 'center',
                 height: '22px', padding: '0 8px', background: '#1e1e26', color: '#ccc',
@@ -2730,10 +2745,23 @@
                 textContent: 'Canvas',
                 title: 'Переключить режим предпросмотра (PDF / Canvas)'
             });
+            const syncPrevToggleUi = () => {
+                btnPrevToggle.style.background = state.enabled ? ACCENT : '#1a1a20';
+                btnPrevToggle.style.borderColor = state.enabled ? 'transparent' : '#444';
+                prevKnob.style.transform = state.enabled ? 'translateX(7px)' : 'translateX(-7px)';
+                btnModeSwitch.style.display = (!isMobileInit && state.enabled) ? 'inline-flex' : 'none';
+            };
+            btnPrevToggle.onclick = (e) => {
+                e.stopPropagation();
+                state.enabled = !state.enabled;
+                syncPrevToggleUi();
+                if (state.onEnabledToggle) state.onEnabledToggle(state.enabled);
+            };
             btnModeSwitch.onmouseenter = () => { btnModeSwitch.style.borderColor = ACCENT; btnModeSwitch.style.color = ACCENT; };
             btnModeSwitch.onmouseleave = () => { btnModeSwitch.style.borderColor = '#444'; btnModeSwitch.style.color = '#ccc'; };
-            titleGroup.append(titleLbl, btnModeSwitch);
-            const btnsGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '6px' });
+            titleGroup.append(titleLbl, btnPrevToggle, btnModeSwitch);
+            const btnsGroup = mk('div', { display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 10px', borderLeft: '1px solid #444', flexShrink: '0' });
+            const fileLbl = mk('span', { color: '#4a4a58', fontWeight: '700', fontSize: '12px', userSelect: 'none', whiteSpace: 'nowrap', marginRight: '2px' }, { textContent: 'Файл' });
             const mkToolBtn = (title, svgNodes, onClick) => {
                 const b = mk('button', { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', padding: '0', background: '#1a1a20', color: '#666', border: '1px solid #2b2b34', borderRadius: '4px', cursor: 'not-allowed', flexShrink: '0' }, { type: 'button', title, disabled: true });
                 const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
@@ -2744,10 +2772,9 @@
                 b.onclick = (e) => { e.stopPropagation(); if (!b.disabled && onClick) onClick(); };
                 return b;
             };
-            const state = { url: null, lastBlob: null, shop: activeShop, mode: defaultMode, onModeSwitch: null, onSpoilerToggle: null, ensurePdf: null, dirty: false };
             btnModeSwitch.onclick = (e) => {
                 e.stopPropagation();
-                if (window.innerWidth <= 900) return;
+                if (window.innerWidth <= 900 || !state.enabled) return;
                 state.mode = state.mode === 'iframe' ? 'canvas' : 'iframe';
                 btnModeSwitch.textContent = state.mode === 'iframe' ? 'PDF' : 'Canvas';
                 if (state.onModeSwitch) state.onModeSwitch(state.mode);
@@ -2838,7 +2865,7 @@
                 if (!collapsed && state.onSpoilerToggle) state.onSpoilerToggle();
             });
             if (spoilers.preview) pBox.classList.add('is-collapsed');
-            btnsGroup.append(btnShare, btnPrint, btnSave, btnOpen, prevSpBtn.el);
+            btnsGroup.append(fileLbl, btnShare, btnPrint, btnSave, btnOpen, prevSpBtn.el);
             tBar.append(titleGroup, btnsGroup);
             const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }, { className: 'qr-prev-wrap' });
             const pBody = mk('div', { flex: '1', minHeight: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121216', position: 'relative', overflow: 'hidden' }, { className: 'qr-prev-body' });
@@ -3274,6 +3301,15 @@
             if (!activeForPdf.length) return null;
             return await buildPdfBlobForActive(activeForPdf);
         };
+        const mountDisabledPreview = () => {
+            if (prevObserver) {
+                prevObserver.disconnect();
+                prevObserver = null;
+            }
+            if (prevLoader) prevLoader.style.display = 'none';
+            prevBody.textContent = '';
+            prevBody.appendChild(mk('div', { color: '#666', fontSize: '12px', textAlign: 'center', padding: '16px' }, { textContent: 'Предпросмотр отключён' }));
+        };
         const updatePreview = async () => {
             if (prevTimer) clearTimeout(prevTimer);
             const pSeq = ++previewSeq;
@@ -3284,20 +3320,30 @@
                     uiState.currentPdfUrl = null;
                 }
                 prevState.dirty = false;
-                mountEmptyPreview();
+                if (prevState.enabled) mountEmptyPreview();
+                else {
+                    prevState.url = null;
+                    prevState.lastBlob = null;
+                    setToolsEnabled(false);
+                    mountDisabledPreview();
+                }
                 return;
             }
             setToolsEnabled(true);
             prevState.dirty = true;
+            if (!prevState.enabled) {
+                mountDisabledPreview();
+                return;
+            }
             if (window.innerWidth <= 900 && spoilers.preview) {
                 return;
             }
             if (prevLoader) prevLoader.style.display = 'flex';
             prevTimer = setTimeout(async () => {
-                if (pSeq !== previewSeq) return;
+                if (pSeq !== previewSeq || !prevState.enabled) return;
                 prevState.dirty = false;
                 const built = await buildPdfBlobForActive(activeForPdf);
-                if (pSeq !== previewSeq) return;
+                if (pSeq !== previewSeq || !prevState.enabled) return;
                 if (!built) {
                     mountEmptyPreview();
                     return;
@@ -3310,8 +3356,18 @@
                 }
             }, 120);
         };
+        prevState.onEnabledToggle = (isEn) => {
+            if (!isEn) {
+                if (prevTimer) clearTimeout(prevTimer);
+                mountDisabledPreview();
+            } else {
+                const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
+                if (!activeForPdf.length) mountEmptyPreview();
+                else updatePreview();
+            }
+        };
         prevState.onSpoilerToggle = () => {
-            if (prevState.dirty) updatePreview();
+            if (prevState.enabled && prevState.dirty) updatePreview();
         };
         const refreshSavedCardsUi = (shouldUpdatePdf = false, skipDomRebuild = false) => {
             if (!uiState) return;
