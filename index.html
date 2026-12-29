@@ -2776,7 +2776,6 @@
                     return;
                 }
                 if (prevLoader) prevLoader.style.display = 'flex';
-                let useNativePdfShare = false;
                 try {
                     let printHost = document.getElementById('qr-print-host');
                     if (!printHost) {
@@ -2785,26 +2784,10 @@
                     }
                     printHost.textContent = '';
                     if (state.renderPrintSheets) {
-                        const res = await state.renderPrintSheets(printHost);
-                        if (res === 'USE_NATIVE_PDF') useNativePdfShare = true;
+                        await state.renderPrintSheets(printHost);
                     }
                 } finally {
                     if (prevLoader) prevLoader.style.display = 'none';
-                }
-                if (useNativePdfShare) {
-                    const pdfFileName = state.shop ? `shop_${state.shop}_cards.pdf` : 'qr_cards.pdf';
-                    const pdfFile = new File([state.lastBlob], pdfFileName, { type: 'application/pdf' });
-                    if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-                        try {
-                            await navigator.share({ files: [pdfFile], title: pdfFileName });
-                            return;
-                        } catch (e) {
-                            if (e && e.name === 'AbortError') return;
-                        }
-                    }
-                    const win = window.open(state.url, '_blank');
-                    if (win) win.focus();
-                    return;
                 }
                 const cleanupPrintHost = () => {
                     const h = document.getElementById('qr-print-host');
@@ -3347,9 +3330,6 @@
             const printScale = isMobile ? 2.0 : 2.5;
             const frag = document.createDocumentFragment();
             if (isMobile) {
-                if (pages.length > 25) {
-                    return 'USE_NATIVE_PDF';
-                }
                 for (const doc of sourcePdfDocCache.values()) {
                     try { doc.cleanup(); } catch (e) {}
                 }
@@ -3386,25 +3366,14 @@
                 await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
                 return true;
             }
-            const workCv = document.createElement('canvas');
-            workCv.width = Math.round(pW * printScale);
-            workCv.height = Math.round(pH * printScale);
-            const ctx = workCv.getContext('2d');
-            const blobUrls = Array.of();
-            const canvasToBlobUrl = (cv) => new Promise((res) => {
-                cv.toBlob((b) => {
-                    if (!b) { res(cv.toDataURL('image/png')); return; }
-                    const u = URL.createObjectURL(b);
-                    blobUrls.push(u);
-                    res(u);
-                }, 'image/png');
-            });
-            for (let pIdx = 0; pIdx < pages.length; pIdx++) {
-                const pItems = pages[pIdx];
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.fillStyle = '#fff';
-                ctx.fillRect(0, 0, workCv.width, workCv.height);
+            for (const pItems of pages) {
+                const cv = document.createElement('canvas');
+                cv.width = Math.round(pW * printScale);
+                cv.height = Math.round(pH * printScale);
+                const ctx = cv.getContext('2d');
                 ctx.scale(printScale, printScale);
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(0, 0, pW, pH);
                 for (const it of pItems) {
                     const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
                     if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
@@ -3412,16 +3381,8 @@
                     ctx.lineWidth = 0.75;
                     ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                 }
-                const imgEl = document.createElement('img');
-                imgEl.src = await canvasToBlobUrl(workCv);
-                frag.appendChild(imgEl);
-                if (pIdx > 0 && pIdx % 4 === 0) {
-                    await new Promise((r) => setTimeout(r, 0));
-                }
+                frag.appendChild(cv);
             }
-            workCv.width = 0;
-            workCv.height = 0;
-            printHost._blobUrls = blobUrls;
             printHost.replaceChildren(frag);
             return true;
         };
