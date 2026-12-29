@@ -3270,23 +3270,6 @@
                 workCv.width = Math.round(pW * printScale);
                 workCv.height = Math.round(pH * printScale);
                 const ctx = workCv.getContext('2d', { alpha: false });
-                const blobUrls = Array.of();
-                const toReadyImg = (cv) => new Promise((res) => {
-                    cv.toBlob(async (b) => {
-                        const imgEl = document.createElement('img');
-                        if (b) {
-                            const u = URL.createObjectURL(b);
-                            blobUrls.push(u);
-                            imgEl.src = u;
-                        } else {
-                            imgEl.src = cv.toDataURL('image/png');
-                        }
-                        try {
-                            if (imgEl.decode) await imgEl.decode();
-                        } catch (e) {}
-                        res(imgEl);
-                    }, 'image/png');
-                });
                 for (let pIdx = 0; pIdx < pages.length; pIdx++) {
                     const pItems = pages[pIdx];
                     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3300,9 +3283,10 @@
                         ctx.lineWidth = 0.75;
                         ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
-                    const imgEl = await toReadyImg(workCv);
+                    const imgEl = document.createElement('img');
+                    imgEl.src = workCv.toDataURL('image/jpeg', 0.92);
                     frag.appendChild(imgEl);
-                    if (pIdx % 2 === 1) {
+                    if (pIdx % 4 === 3) {
                         await new Promise((r) => setTimeout(r, 0));
                     }
                 }
@@ -3310,8 +3294,8 @@
                 workCv.height = 0;
                 cardSpriteCache.clear();
                 for (const c of activeForPdf) c.previewCanvas = null;
-                printHost._blobUrls = blobUrls;
                 printHost.replaceChildren(frag);
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
                 return true;
             }
             const workCv = document.createElement('canvas');
