@@ -2721,6 +2721,25 @@
                     alert('Браузер заблокировал всплывающее окно. Разрешите всплывающие окна для этой страницы.');
                 }
             });
+            const btnShare = mkToolBtn('Поделиться', Array.of(
+                svgEl('circle', { cx: '18', cy: '5', r: '3' }),
+                svgEl('circle', { cx: '6', cy: '12', r: '3' }),
+                svgEl('circle', { cx: '18', cy: '19', r: '3' }),
+                svgEl('line', { x1: '8.59', y1: '13.51', x2: '15.42', y2: '17.49' }),
+                svgEl('line', { x1: '15.41', y1: '6.51', x2: '8.59', y2: '10.49' })
+            ), async () => {
+                if ((!state.lastBlob || state.dirty) && state.ensurePdf) await state.ensurePdf();
+                if (!state.lastBlob) return;
+                const pdfFileName = state.shop ? `shop_${state.shop}_cards.pdf` : 'qr_cards.pdf';
+                const pdfFile = new File([state.lastBlob], pdfFileName, { type: 'application/pdf' });
+                if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+                    try {
+                        await navigator.share({ files: [pdfFile], title: pdfFileName });
+                    } catch (err) {}
+                } else {
+                    alert('Функция «Поделиться» файлом не поддерживается в этом браузере. Используйте «Сохранить PDF».');
+                }
+            });
             const btnPrint = mkToolBtn('Печать', Array.of(
                 svgEl('polyline', { points: '6 9 6 2 18 2 18 9' }),
                 svgEl('path', { d: 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2' }),
@@ -2819,7 +2838,7 @@
                 if (!collapsed && state.onSpoilerToggle) state.onSpoilerToggle();
             });
             if (spoilers.preview) pBox.classList.add('is-collapsed');
-            btnsGroup.append(btnOpen, btnPrint, btnSave, prevSpBtn.el);
+            btnsGroup.append(btnOpen, btnShare, btnPrint, btnSave, prevSpBtn.el);
             tBar.append(titleGroup, btnsGroup);
             const pWrap = mk('div', { flex: '1', minHeight: '0', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }, { className: 'qr-prev-wrap' });
             const pBody = mk('div', { flex: '1', minHeight: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121216', position: 'relative', overflow: 'hidden' }, { className: 'qr-prev-body' });
@@ -2836,14 +2855,63 @@
             pLoader.appendChild(pSpin);
             pWrap.append(pBody, pLoader);
             pBox.append(tBar, pWrap);
-            const setToolsEnabled = (en) => {
-                Array.of(btnOpen, btnPrint, btnSave).forEach((b) => {
-                    b.disabled = !en;
-                    b.style.background = en ? '#25252e' : '#1a1a20';
-                    b.style.color = en ? '#e6e6e6' : '#555';
-                    b.style.borderColor = en ? '#444' : '#2b2b34';
-                    b.style.cursor = en ? 'pointer' : 'not-allowed';
-                });
+            const canMobileCanvasPrint = (cardsList) => {
+                if (!Array.isArray(cardsList) || !cardsList.length) return true;
+                const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
+                const usableArea = (pW - mL * 2) * (pH - mT - mB);
+                const pageAreas = Array.of(0);
+                let cx = mL, cTop = mT, rMax = 0;
+                for (const c of cardsList) {
+                    const ref = (c && c.item && c.item.cardRef) || (c && c.savedCardRef);
+                    if (!ref || !ref.box) continue;
+                    const oW = Math.max(1, ref.box.x2 - ref.box.x1);
+                    const oH = Math.max(1, ref.box.y2 - ref.box.y1);
+                    const sc = getCardScale(ref, c.pct);
+                    const sW = Number((oW * sc).toFixed(2));
+                    const sH = Number((oH * sc).toFixed(2));
+                    const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
+                    for (let k = 0; k < qty; k++) {
+                        if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
+                            cx = mL;
+                            cTop = Number((cTop + rMax).toFixed(2));
+                            rMax = 0;
+                        }
+                        if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
+                            pageAreas.push(0);
+                            cx = mL;
+                            cTop = mT;
+                            rMax = 0;
+                        }
+                        pageAreas[pageAreas.length - 1] += sW * sH;
+                        cx = Number((cx + sW).toFixed(2));
+                        rMax = Math.max(rMax, sH);
+                    }
+                }
+                const devMem = Number(navigator.deviceMemory) || 6;
+                const maxSafeBytes = devMem <= 4 ? 9500000 : (devMem <= 6 ? 11500000 : 13500000);
+                let estBytes = 0;
+                for (const area of pageAreas) {
+                    const fillRatio = Math.min(1, area / Math.max(1, usableArea));
+                    estBytes += 45000 + Math.round(360000 * fillRatio);
+                }
+                return estBytes <= maxSafeBytes;
+            };
+            const applyBtnVisual = (b, enabled) => {
+                b.disabled = !enabled;
+                b.style.background = enabled ? '#25252e' : '#1a1a20';
+                b.style.color = enabled ? '#e6e6e6' : '#555';
+                b.style.borderColor = enabled ? '#444' : '#2b2b34';
+                b.style.cursor = enabled ? 'pointer' : 'not-allowed';
+            };
+            const setToolsEnabled = (en, activeCards = null) => {
+                applyBtnVisual(btnOpen, en);
+                applyBtnVisual(btnShare, en);
+                applyBtnVisual(btnSave, en);
+                const mobileOverflow = en && window.innerWidth <= 900 && state.mode === 'canvas' && activeCards && !canMobileCanvasPrint(activeCards);
+                applyBtnVisual(btnPrint, en && !mobileOverflow);
+                btnPrint.title = mobileOverflow
+                    ? 'Слишком большой объём для печати Canvas на смартфоне — используйте кнопку «Поделиться»'
+                    : 'Печать';
             };
             uiState.previewDom = { box: pBox, body: pBody, loader: pLoader, emptyMsg: eMsg, state, setToolsEnabled, prevSpBtn };
         }
@@ -3370,7 +3438,7 @@
                 mountEmptyPreview();
                 return;
             }
-            setToolsEnabled(true);
+            setToolsEnabled(true, activeForPdf);
             prevState.dirty = true;
             if (window.innerWidth <= 900 && spoilers.preview) {
                 return;
@@ -3404,6 +3472,8 @@
                 uiState.savedCards.sort(cmpSavedCards);
                 if (selBox) selBox.render(uiState.savedCards);
             }
+            const activeNow = uiState.savedCards.filter((c) => c.inPdf && matchesSearch(c.title));
+            if (activeNow.length) setToolsEnabled(true, activeNow);
             if (shouldUpdatePdf) updatePreview();
         };
         const addSlotCardsToSaved = (slotsList, ignoreCheck = false) => {
