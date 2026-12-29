@@ -2842,7 +2842,7 @@
                 if (!Array.isArray(cardsList) || !cardsList.length) return true;
                 const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
                 const usableArea = (pW - mL * 2) * (pH - mT - mB);
-                const pageAreas = Array.of(0);
+                const pageStats = Array.of({ area: 0, count: 0 });
                 let cx = mL, cTop = mT, rMax = 0;
                 for (const c of cardsList) {
                     const ref = (c && c.item && c.item.cardRef) || (c && c.savedCardRef);
@@ -2860,22 +2860,42 @@
                             rMax = 0;
                         }
                         if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
-                            pageAreas.push(0);
+                            pageStats.push({ area: 0, count: 0 });
                             cx = mL;
                             cTop = mT;
                             rMax = 0;
                         }
-                        pageAreas[pageAreas.length - 1] += sW * sH;
+                        const curPg = pageStats[pageStats.length - 1];
+                        curPg.area += sW * sH;
+                        curPg.count += 1;
                         cx = Number((cx + sW).toFixed(2));
                         rMax = Math.max(rMax, sH);
                     }
                 }
+                const ua = navigator.userAgent || '';
+                const isIos = /iPhone|iPad|iPod/i.test(ua);
+                const isYaBrowser = /YaBrowser/i.test(ua);
+                const isSamsung = /SamsungBrowser/i.test(ua);
+                const isFirefox = /Firefox|FxiOS/i.test(ua);
                 const devMem = Number(navigator.deviceMemory) || 6;
-                const maxSafeBytes = devMem <= 4 ? 9500000 : (devMem <= 6 ? 11500000 : 13500000);
+                const heapLimit = (performance && performance.memory && performance.memory.jsHeapSizeLimit) || 0;
+                let browserFactor = 1.0;
+                if (isIos) browserFactor = 0.72;
+                else if (isYaBrowser) browserFactor = 0.88;
+                else if (isSamsung) browserFactor = 0.90;
+                else if (isFirefox) browserFactor = 0.80;
+                let memFactor = 1.0;
+                if (devMem <= 2) memFactor = 0.55;
+                else if (devMem <= 4) memFactor = 0.82;
+                else if (devMem >= 8) memFactor = 1.05;
+                if (heapLimit > 0 && heapLimit < 1100000000) {
+                    memFactor = Math.min(memFactor, 0.78);
+                }
+                const maxSafeBytes = Math.round(12850000 * browserFactor * memFactor);
                 let estBytes = 0;
-                for (const area of pageAreas) {
-                    const fillRatio = Math.min(1, area / Math.max(1, usableArea));
-                    estBytes += 45000 + Math.round(360000 * fillRatio);
+                for (const pg of pageStats) {
+                    const fillRatio = Math.min(1, pg.area / Math.max(1, usableArea));
+                    estBytes += 32000 + Math.round(115000 * fillRatio) + pg.count * 7200;
                 }
                 return estBytes <= maxSafeBytes;
             };
