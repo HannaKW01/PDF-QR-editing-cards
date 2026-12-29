@@ -2801,6 +2801,10 @@
                             c.width = 0;
                             c.height = 0;
                         });
+                        if (Array.isArray(h._blobUrls)) {
+                            for (const u of h._blobUrls) URL.revokeObjectURL(u);
+                            h._blobUrls = null;
+                        }
                         h.textContent = '';
                     }
                     window.removeEventListener('afterprint', cleanupPrintHost);
@@ -2968,7 +2972,7 @@
                 if (!byFileAndPage.has(grpKey)) byFileAndPage.set(grpKey, { fileName: c.sourceFile, pageNum, cards: Array.of() });
                 byFileAndPage.get(grpKey).cards.push(c);
             }
-            const renderScale = window.innerWidth <= 900 ? 2.2 : 4.17;
+            const renderScale = window.innerWidth <= 900 ? 2.2 : 3.5;
             for (const [grpKey, grp] of byFileAndPage.entries()) {
                 if (seq !== null && seq !== mobileRenderSeq) return;
                 let pageEntry = renderedSourcePageCache.get(grpKey);
@@ -3305,12 +3309,31 @@
                 cx = Number((cx + sW).toFixed(2));
                 rMax = Math.max(rMax, sH);
             }
-            const printScale = 4.17;
+            const printScale = 3.5;
             const frag = document.createDocumentFragment();
             const workCv = document.createElement('canvas');
             workCv.width = Math.round(pW * printScale);
             workCv.height = Math.round(pH * printScale);
             const ctx = workCv.getContext('2d', { alpha: false });
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            const blobUrls = Array.of();
+            const toReadyImg = (cv) => new Promise((res) => {
+                cv.toBlob(async (b) => {
+                    const imgEl = document.createElement('img');
+                    if (b) {
+                        const u = URL.createObjectURL(b);
+                        blobUrls.push(u);
+                        imgEl.src = u;
+                    } else {
+                        imgEl.src = cv.toDataURL('image/png');
+                    }
+                    try {
+                        if (imgEl.decode) await imgEl.decode();
+                    } catch (e) {}
+                    res(imgEl);
+                }, 'image/png');
+            });
             for (let pIdx = 0; pIdx < pages.length; pIdx++) {
                 const pItems = pages[pIdx];
                 ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3324,18 +3347,15 @@
                     ctx.lineWidth = 0.75;
                     ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                 }
-                const imgEl = document.createElement('img');
-                imgEl.src = workCv.toDataURL('image/png');
-                try {
-                    if (imgEl.decode) await imgEl.decode();
-                } catch (e) {}
+                const imgEl = await toReadyImg(workCv);
                 frag.appendChild(imgEl);
-                if (pIdx > 0 && pIdx % 5 === 0) {
+                if (pIdx > 0 && pIdx % 4 === 0) {
                     await new Promise((r) => setTimeout(r, 0));
                 }
             }
             workCv.width = 0;
             workCv.height = 0;
+            printHost._blobUrls = blobUrls;
             printHost.replaceChildren(frag);
             return true;
         };
