@@ -2878,24 +2878,20 @@
                 const isSamsung = /SamsungBrowser/i.test(ua);
                 const isFirefox = /Firefox|FxiOS/i.test(ua);
                 const devMem = Number(navigator.deviceMemory) || 6;
-                const heapLimit = (performance && performance.memory && performance.memory.jsHeapSizeLimit) || 0;
                 let browserFactor = 1.0;
-                if (isIos) browserFactor = 0.72;
-                else if (isYaBrowser) browserFactor = 0.88;
-                else if (isSamsung) browserFactor = 0.90;
-                else if (isFirefox) browserFactor = 0.80;
+                if (isIos) browserFactor = 0.75;
+                else if (isYaBrowser) browserFactor = 0.90;
+                else if (isSamsung) browserFactor = 0.92;
+                else if (isFirefox) browserFactor = 0.82;
                 let memFactor = 1.0;
-                if (devMem <= 2) memFactor = 0.55;
-                else if (devMem <= 4) memFactor = 0.82;
+                if (devMem <= 2) memFactor = 0.60;
+                else if (devMem <= 4) memFactor = 0.85;
                 else if (devMem >= 8) memFactor = 1.05;
-                if (heapLimit > 0 && heapLimit < 1100000000) {
-                    memFactor = Math.min(memFactor, 0.78);
-                }
-                const maxSafeBytes = Math.round(12850000 * browserFactor * memFactor);
+                const maxSafeBytes = Math.round(12500000 * browserFactor * memFactor);
                 let estBytes = 0;
                 for (const pg of pageStats) {
                     const fillRatio = Math.min(1, pg.area / Math.max(1, usableArea));
-                    estBytes += 32000 + Math.round(115000 * fillRatio) + pg.count * 7200;
+                    estBytes += 28000 + Math.round(125000 * fillRatio) + pg.count * 5500;
                 }
                 return estBytes <= maxSafeBytes;
             };
