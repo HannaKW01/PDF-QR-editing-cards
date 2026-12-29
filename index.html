@@ -1952,52 +1952,7 @@
         const hWrap = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' });
         const hLeftGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '10px', flex: '1', minWidth: '0' });
         const hTitle = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700', flexShrink: '0' }, { textContent: 'Фильтры' });
-        const searchWrap = mk('div', {
-            position: 'relative', display: 'inline-flex', alignItems: 'center',
-            width: '130px', maxWidth: '100%', height: '22px', background: '#121216',
-            border: '1px solid #444', borderRadius: '4px', padding: '0 6px',
-            boxSizing: 'border-box', gap: '4px', flexShrink: '1'
-        }, { className: 'qr-flt-search-wrap' });
-        const searchIcon = svgEl('svg', {
-            width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none',
-            stroke: '#888', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
-        });
-        searchIcon.style.flexShrink = '0';
-        searchIcon.append(
-            svgEl('circle', { cx: '11', cy: '11', r: '7' }),
-            svgEl('line', { x1: '20', y1: '20', x2: '16.2', y2: '16.2' })
-        );
-        const initSearchVal = savedFlt && savedFlt._rawSearch ? savedFlt._rawSearch : '';
-        const searchInp = mk('input', {
-            flex: '1', minWidth: '0', height: '100%', background: 'transparent',
-            border: 'none', outline: 'none', color: '#e6e6e6',
-            fontFamily: 'monospace', fontSize: '12px', padding: '0'
-        }, { type: 'text', value: initSearchVal, placeholder: 'Поиск', title: 'Фильтр по названию ячейки (таблица, карточки, предпросмотр)' });
-        const searchClearBtn = mk('button', {
-            display: initSearchVal ? 'inline-flex' : 'none', alignItems: 'center', justifyContent: 'center',
-            width: '14px', height: '14px', padding: '0', background: 'transparent',
-            border: 'none', color: '#888', fontSize: '13px', lineHeight: '1',
-            cursor: 'pointer', flexShrink: '0'
-        }, { type: 'button', textContent: '×', title: 'Очистить поиск' });
-        searchInp.onfocus = () => { searchWrap.style.borderColor = ACCENT; };
-        searchInp.onblur = () => { searchWrap.style.borderColor = '#444'; };
-        let searchTimer = null;
-        searchInp.oninput = () => {
-            const val = searchInp.value;
-            if (savedFlt) savedFlt._rawSearch = val;
-            searchClearBtn.style.display = val.trim() ? 'inline-flex' : 'none';
-            if (searchTimer) clearTimeout(searchTimer);
-            searchTimer = setTimeout(() => {
-                if (savedFlt && savedFlt._onSearchInput) savedFlt._onSearchInput(val);
-            }, 140);
-        };
-        searchClearBtn.onclick = () => {
-            searchInp.value = '';
-            searchInp.oninput();
-            searchInp.focus();
-        };
-        searchWrap.append(searchIcon, searchInp, searchClearBtn);
-        hLeftGroup.append(hTitle, searchWrap);
+        hLeftGroup.append(hTitle);
         const hBtns = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '6px' });
         const clrBtn = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px',
@@ -2377,12 +2332,7 @@
             if (fltPctCtrl && fltPctCtrl.refresh) fltPctCtrl.refresh();
         };
         clrBtn.onclick = () => {
-            if (searchInp.value) {
-                searchInp.value = '';
-                if (savedFlt) savedFlt._rawSearch = '';
-                searchClearBtn.style.display = 'none';
-                if (savedFlt && savedFlt._onSearchInput) savedFlt._onSearchInput('');
-            }
+            if (savedFlt && savedFlt._clearTopSearch) savedFlt._clearTopSearch();
             savedFlt.equips.clear();
             savedFlt.numTokens = Array.of();
             savedFlt.num2Tokens = Array.of();
@@ -3915,12 +3865,6 @@
                 .qr-top-bar > div:first-child > button {
                     width: 100% !important;
                 }
-                .qr-status-lbl {
-                    width: 100% !important;
-                    margin-left: 0 !important;
-                    order: 10 !important;
-                    padding-top: 2px !important;
-                }
                 .qr-workspace {
                     flex-direction: column !important;
                     overflow: visible !important;
@@ -4009,8 +3953,10 @@
                 .qr-mob-block-hdr {
                     display: flex !important;
                 }
-                .qr-flt-search-wrap {
-                    width: 115px !important;
+                .qr-top-search-wrap {
+                    width: 100% !important;
+                    margin-left: 0 !important;
+                    order: 10 !important;
                 }
                 .qr-flt-box.is-collapsed .qr-flt-action-btn {
                     display: none !important;
@@ -4200,7 +4146,7 @@
                 ? 'Загрузка и распознавание QR-кодов...'
                 : 'Загрузка данных магазина...';
             loaderOv.style.display = 'flex';
-            statusLbl.textContent = `Загрузка магазина ${shopId}...`;
+            if (typeof resetTopSearch === 'function') resetTopSearch(false);
             await new Promise((r) => setTimeout(r, 30));
             try {
                 pageCache.clear();
@@ -4214,7 +4160,7 @@
                 shopUiState = {
                     shop: shopId,
                     searchQuery: '',
-                    flt: { initialized: false },
+                    flt: { initialized: false, _clearTopSearch: () => resetTopSearch(true) },
                     slots: new Map(),
                     savedCards: savedRaw.map((c) => ({ ...c, inPdf: false })),
                     currentPdfUrl: null,
@@ -4253,9 +4199,7 @@
                     }
                 }
                 await renderWorkspace();
-                statusLbl.textContent = `Ф:${selectedFiles.length} Стр:${sPages} Т:${sTxt} К:${sPath} И:${sImg} Строк:${currentPaired.rows.length}`;
             } catch (err) {
-                statusLbl.textContent = 'Ошибка: ' + (err && err.message ? err.message : String(err));
                 alert('Ошибка при загрузке магазина: ' + (err && err.message ? err.message : String(err)));
             } finally {
                 loaderOv.style.display = 'none';
@@ -4362,8 +4306,66 @@
         calibBtn.onmouseenter = () => { calibBtn.style.borderColor = ACCENT; calibBtn.style.color = ACCENT; };
         calibBtn.onmouseleave = () => { calibBtn.style.borderColor = '#444'; calibBtn.style.color = '#e6e6e6'; };
         calibBtn.onclick = () => openRulerCalibrationModal();
-        const statusLbl = mk('div', { marginLeft: 'auto', fontSize: '11px', fontFamily: 'monospace', color: '#9e9eb3', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, { className: 'qr-status-lbl', textContent: '' });
-        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, calibBtn, statusLbl);
+        const topSearchWrap = mk('div', {
+            marginLeft: 'auto', position: 'relative', display: 'inline-flex', alignItems: 'center',
+            width: '190px', maxWidth: '100%', height: '26px', background: '#121216',
+            border: '1px solid #444', borderRadius: '5px', padding: '0 8px',
+            boxSizing: 'border-box', gap: '6px', flexShrink: '0'
+        }, { className: 'qr-top-search-wrap' });
+        const topSearchIcon = svgEl('svg', {
+            width: '13', height: '13', viewBox: '0 0 24 24', fill: 'none',
+            stroke: '#888', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+        });
+        topSearchIcon.style.flexShrink = '0';
+        topSearchIcon.append(
+            svgEl('circle', { cx: '11', cy: '11', r: '7' }),
+            svgEl('line', { x1: '20', y1: '20', x2: '16.2', y2: '16.2' })
+        );
+        const topSearchInp = mk('input', {
+            flex: '1', minWidth: '0', height: '100%', background: 'transparent',
+            border: 'none', outline: 'none', color: '#e6e6e6',
+            fontFamily: 'monospace', fontSize: '12px', padding: '0'
+        }, { type: 'text', value: '', placeholder: 'Поиск', title: 'Фильтр по названию ячейки (таблица, карточки, предпросмотр)' });
+        const topSearchClearBtn = mk('button', {
+            display: 'none', alignItems: 'center', justifyContent: 'center',
+            width: '16px', height: '16px', padding: '0', background: 'transparent',
+            border: 'none', color: '#888', fontSize: '14px', lineHeight: '1',
+            cursor: 'pointer', flexShrink: '0'
+        }, { type: 'button', textContent: '×', title: 'Очистить поиск' });
+        topSearchInp.onfocus = () => { topSearchWrap.style.borderColor = ACCENT; };
+        topSearchInp.onblur = () => { topSearchWrap.style.borderColor = '#444'; };
+        let topSearchTimer = null;
+        const applyTopSearchVal = (val) => {
+            if (shopUiState && shopUiState.flt) shopUiState.flt._rawSearch = val;
+            topSearchClearBtn.style.display = val.trim() ? 'inline-flex' : 'none';
+            if (shopUiState && shopUiState.flt && shopUiState.flt._onSearchInput) {
+                shopUiState.flt._onSearchInput(val);
+            } else {
+                shopUiState.searchQuery = String(val || '').trim().toLowerCase();
+            }
+        };
+        const resetTopSearch = (triggerFilter = true) => {
+            if (topSearchTimer) clearTimeout(topSearchTimer);
+            topSearchInp.value = '';
+            topSearchClearBtn.style.display = 'none';
+            if (shopUiState && shopUiState.flt) shopUiState.flt._rawSearch = '';
+            if (triggerFilter) applyTopSearchVal('');
+        };
+        if (shopUiState && shopUiState.flt) {
+            shopUiState.flt._clearTopSearch = () => resetTopSearch(true);
+        }
+        topSearchInp.oninput = () => {
+            const val = topSearchInp.value;
+            topSearchClearBtn.style.display = val.trim() ? 'inline-flex' : 'none';
+            if (topSearchTimer) clearTimeout(topSearchTimer);
+            topSearchTimer = setTimeout(() => applyTopSearchVal(val), 140);
+        };
+        topSearchClearBtn.onclick = () => {
+            resetTopSearch(true);
+            topSearchInp.focus();
+        };
+        topSearchWrap.append(topSearchIcon, topSearchInp, topSearchClearBtn);
+        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, calibBtn, topSearchWrap);
         outerFrame.append(topBar, workspace);
         document.body.appendChild(outerFrame);
         const savedKeys = await getPdfNames();
