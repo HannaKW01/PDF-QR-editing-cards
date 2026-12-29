@@ -19,30 +19,15 @@
 <script>
 (() => {
     const ACCENT = '#d45c9e';
-    const EQUIP_ORDER = { island: 1, wall: 2, endA: 3, endB: 4, cart: 5, iz: 6, uiShowcase: 7, uiStorage: 8 };
+    const EQUIP_ORDER = { island: 1, wall: 2, endA: 3, endB: 4, cart: 5 };
     const COLOR_ORDER = Array.of('З*', 'З', 'Ж', 'К', 'С', 'О', 'Ф');
     const DB_NAME = 'editing_cards_pdf_qr_db';
     const DB_VER = 1;
     const STORE_NAME = 'pdfs';
     const CARDS_STORE = 'shop_cards';
     const PARSED_STORE = 'parsed_cache';
-    const PARSER_VER = 8;
+    const PARSER_VER = 6;
     const LAST_SHOP_KEY = 'editing_cards_last_shop';
-    const CALIB_PX_MM_KEY = 'editing_cards_px_per_mm';
-    const DEFAULT_PX_PER_MM = 96 / 25.4;
-    const getPxPerMm = () => {
-        try {
-            const v = parseFloat(localStorage.getItem(CALIB_PX_MM_KEY) || '');
-            if (v > 1 && v < 30) return v;
-        } catch (e) {}
-        return DEFAULT_PX_PER_MM;
-    };
-    const savePxPerMm = (val) => {
-        try {
-            if (val && val > 1 && val < 30) localStorage.setItem(CALIB_PX_MM_KEY, String(val));
-            else localStorage.removeItem(CALIB_PX_MM_KEY);
-        } catch (e) {}
-    };
     const memStore = new Map();
     const memCardsStore = new Map();
     let pdfMenuOpen = false;
@@ -55,26 +40,13 @@
         const b = ref.box;
         return `${card.title}||${card.sourceFile || ''}||${card.orient}||${card.pct || 100}||${b.x1.toFixed(1)}_${b.y1.toFixed(1)}_${b.x2.toFixed(1)}_${b.y2.toFixed(1)}`;
     };
-    const BASE_CARD_MM = 25;
-    const BASE_CARD_PT = BASE_CARD_MM * 72 / 25.4;
-    const getCardScale = (ref, pct) => {
-        if (!ref || !ref.box) return (pct || 100) / 100;
-        const oW = Math.max(1, ref.box.x2 - ref.box.x1);
-        const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-        const baseAxisPt = oW > oH ? oH : oW;
-        return (BASE_CARD_PT / baseAxisPt) * ((pct || 100) / 100);
-    };
-    const formatMmNum = (val) => {
-        const rounded = Math.round(val * 100) / 100;
-        return String(rounded).replace('.', ',');
-    };
     const getCardSizeMmText = (card) => {
         const ref = (card.item && card.item.cardRef) || card.savedCardRef;
         if (!ref || !ref.box) return '';
-        const sc = getCardScale(ref, card.pct);
-        const wRaw = (ref.box.x2 - ref.box.x1) * sc * 25.4 / 72;
-        const hRaw = (ref.box.y2 - ref.box.y1) * sc * 25.4 / 72;
-        return (wRaw > 0 && hRaw > 0) ? `${formatMmNum(wRaw)}×${formatMmNum(hRaw)} мм.` : '';
+        const sc = (card.pct || 100) / 100;
+        const wMm = Math.round((ref.box.x2 - ref.box.x1) * sc * 25.4 / 72);
+        const hMm = Math.round((ref.box.y2 - ref.box.y1) * sc * 25.4 / 72);
+        return (wMm > 0 && hMm > 0) ? `${wMm}×${hMm} мм.` : '';
     };
     const defaultSpoilers = () => ({ filters: true, main: false, cards: false, preview: true });
     let shopUiState = {
@@ -145,10 +117,7 @@
         try {
             const rec = await dbOp(PARSED_STORE, 'readonly', (st) => st.get(name));
             if (rec && rec.ver === PARSER_VER && Array.isArray(rec.rows)) {
-                const out = rec.rows.map((r) => ({
-                    ...r,
-                    cardRef: r.cardRef ? { ...r.cardRef, pageId: 0 } : null
-                }));
+                const out = rec.rows;
                 if (rec.dbg) out._dbg = rec.dbg;
                 return out;
             }
@@ -159,27 +128,11 @@
         memStore.delete(name);
         parsedCache.delete(name);
         fileVectorsCache.delete(name);
-        pageCache.clear();
         cardSpriteCache.clear();
         try { await dbOp(STORE_NAME, 'readwrite', (st) => st.delete(name)); } catch (e) {}
         try { await dbOp(PARSED_STORE, 'readwrite', (st) => st.delete(name)); } catch (e) {}
     };
     let saveCardsTimer = null;
-    let pendingCardsSave = null;
-    const flushSaveShopCards = () => {
-        if (!pendingCardsSave) return;
-        if (saveCardsTimer) {
-            clearTimeout(saveCardsTimer);
-            saveCardsTimer = null;
-        }
-        const { shop, cards } = pendingCardsSave;
-        pendingCardsSave = null;
-        dbOp(CARDS_STORE, 'readwrite', (st) => st.put({ shop, cards })).catch(() => {});
-    };
-    document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') flushSaveShopCards();
-    });
-    window.addEventListener('pagehide', flushSaveShopCards);
     const saveShopCards = (shopId, cardsList) => {
         if (!shopId) return;
         const clean = cardsList.map((c) => ({
@@ -197,9 +150,10 @@
             } : (c.savedCardRef || null)
         }));
         memCardsStore.set(shopId, clean);
-        pendingCardsSave = { shop: shopId, cards: clean };
         if (saveCardsTimer) clearTimeout(saveCardsTimer);
-        saveCardsTimer = setTimeout(flushSaveShopCards, 350);
+        saveCardsTimer = setTimeout(() => {
+            dbOp(CARDS_STORE, 'readwrite', (st) => st.put({ shop: shopId, cards: clean })).catch(() => {});
+        }, 350);
     };
     const getSavedShopCards = async (shopId) => {
         if (!shopId) return Array.of();
@@ -501,7 +455,7 @@
                     }
                 }
                 let mainLbl = codeParts.join('.').replace(/\.{2,}/g, '.').replace(/\.+$/, '');
-                mainLbl = mainLbl.replace(/^(ИЗ|[САБТН])\.(?=\d)/, '$1.').replace(/^(ИЗ|[САБТН])(?=\d)/, '$1.');
+                mainLbl = mainLbl.replace(/^([САБТ])\.(?=\d)/, '$1.').replace(/^([САБТ])(?=\d)/, '$1.');
                 mainLbl = mainLbl.replace(/(\d)(З\*|[ЗЖКСОФ])$/, '$1.$2');
                 const sideLow = side.toLowerCase();
                 const subLbl = sideLow.includes('старт') ? 'старт' : (sideLow.includes('финиш') ? 'финиш' : '');
@@ -616,7 +570,7 @@
             const ref = en.item.cardRef;
             const oW = Math.max(1, ref.box.x2 - ref.box.x1);
             const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-            const sc = getCardScale(ref, en.pct);
+            const sc = (en.pct || 100) / 100;
             const sW = Number((oW * sc).toFixed(2));
             const sH = Number((oH * sc).toFixed(2));
             if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
@@ -798,24 +752,19 @@
         const bytes = new Uint8Array(buf), txt = new TextDecoder('latin1').decode(bytes);
         const rows = Array.of(), objRe = /(\d+)\s+(\d+)\s+obj\b/g;
         const objs = Array.of();
-        const objById = new Map();
         let m;
-        while ((m = objRe.exec(txt)) !== null) {
-            const objRec = { id: parseInt(m.at(1), 10), idx: m.index };
-            objs.push(objRec);
-            if (!objById.has(objRec.id)) objById.set(objRec.id, objRec);
-        }
+        while ((m = objRe.exec(txt)) !== null) objs.push({ id: parseInt(m.at(1), 10), idx: m.index });
         const getObjRaw = (id) => {
-            const rec = objById.get(id);
-            if (!rec) return null;
-            const start = rec.idx;
+            const idx = objs.findIndex((x) => x.id === id);
+            if (idx === -1) return null;
+            const start = objs.at(idx).idx;
             const end = txt.indexOf('endobj', start);
             return end !== -1 ? txt.slice(start, end + 6) : null;
         };
         const getObjBytes = (id) => {
-            const rec = objById.get(id);
-            if (!rec) return null;
-            const start = rec.idx;
+            const idx = objs.findIndex((x) => x.id === id);
+            if (idx === -1) return null;
+            const start = objs.at(idx).idx;
             const hdrMatch = txt.slice(start, start + 40).match(/^\d+\s+\d+\s+obj\s*/);
             const bodyStart = hdrMatch ? start + hdrMatch[0].length : start;
             const end = txt.indexOf('endobj', bodyStart);
@@ -964,7 +913,7 @@
             }
         }
         const getDecodedStream = async (id) => {
-            const obj = objById.get(id);
+            const obj = objs.find((x) => x.id === id);
             if (!obj) return null;
             const raw = getObjRaw(id);
             if (!raw) return null;
@@ -996,9 +945,6 @@
         let dbgTexts = 0, dbgPaths = 0, dbgImgs = 0, pageIdxInFile = 0;
         for (const pObj of pageObjs) {
             pageIdxInFile++;
-            if (pageIdxInFile % 3 === 0) {
-                await new Promise((r) => setTimeout(r, 0));
-            }
             let fullStream = '';
             const u8Parts = Array.of();
             for (const cid of pObj.cIds) {
@@ -1076,37 +1022,20 @@
         return rows;
     };
     const parseProps = (lbl) => {
-        let rest = String(lbl || '').trim(), equip = 'island', color = '', explicitPrefix = false;
-        if (rest.startsWith('ИЗ.')) { equip = 'iz'; rest = rest.slice(3); explicitPrefix = true; }
-        else if (rest.startsWith('Н.')) { equip = 'uiStorage'; rest = rest.slice(2); explicitPrefix = true; }
-        else if (rest.startsWith('С.')) { equip = 'wall'; rest = rest.slice(2); explicitPrefix = true; }
-        else if (rest.startsWith('А.')) { equip = 'endA'; rest = rest.slice(2); explicitPrefix = true; }
-        else if (rest.startsWith('Б.')) { equip = 'endB'; rest = rest.slice(2); explicitPrefix = true; }
-        else if (rest.startsWith('Т.')) { equip = 'cart'; rest = rest.slice(2); explicitPrefix = true; }
+        let rest = String(lbl || '').trim(), equip = 'island', color = '';
+        if (rest.startsWith('С.')) { equip = 'wall'; rest = rest.slice(2); }
+        else if (rest.startsWith('А.')) { equip = 'endA'; rest = rest.slice(2); }
+        else if (rest.startsWith('Б.')) { equip = 'endB'; rest = rest.slice(2); }
+        else if (rest.startsWith('Т.')) { equip = 'cart'; rest = rest.slice(2); }
         for (const c of COLOR_ORDER) {
             if (rest.endsWith('.' + c)) { color = c; rest = rest.slice(0, -(c.length + 1)); break; }
             if (rest === c) { color = c; rest = ''; break; }
             if (rest.endsWith(c) && rest.length > c.length && /\d/.test(rest.at(-(c.length + 1)))) { color = c; rest = rest.slice(0, -c.length); break; }
         }
-        const numClean = rest.trim();
-        if (!explicitPrefix && !color && /^\d+\.\d+$/.test(numClean)) {
-            equip = 'uiShowcase';
-        }
-        const parts = numClean.split('.');
-        const isTwoLevel = (equip === 'uiShowcase' || equip === 'uiStorage') && parts.length >= 2;
-        return {
-            equip,
-            num: numClean,
-            num1: isTwoLevel ? parts[0] : numClean,
-            num2: isTwoLevel ? parts[1] : '',
-            color
-        };
+        return { equip, num: rest.trim(), color };
     };
     const getFileSortRank = (fileName) => {
         const low = String(fileName || '').toLowerCase();
-        if (low.includes('накопит') || /(?:^|[\s._-])н\./.test(low)) return 7;
-        if (low.includes('ювелир') || low.includes('витрин') || /(?:^|[\s._-])юи(?:[\s._-]|$)/.test(low)) return 6;
-        if (low.includes('интернет') || low.includes('заказ') || /(?:^|[\s._-])из(?:[\s._-]|$)/.test(low)) return 5;
         if (low.includes('тележ') || /(?:^|[\s._-])т\./.test(low)) return 4;
         if (low.includes('торц') || low.includes('торец') || /(?:^|[\s._-])[аб]\./.test(low)) return 3;
         if (low.includes('пристен') || /(?:^|[\s._-])с\./.test(low)) return 2;
@@ -1288,9 +1217,7 @@
         b.appendChild(s);
         const paint = () => {
             s.textContent = '';
-            if (mode === 'none') {
-                // неактивный фильтр — пустая кнопка
-            } else if (mode === 'v') {
+            if (mode === 'v') {
                 s.appendChild(svgEl('rect', { x: '6', y: '3', width: '12', height: '18', rx: '2' }));
             } else if (mode === 'both') {
                 s.append(
@@ -1337,304 +1264,56 @@
             }
         };
     };
-    const getBaseAxisMm = () => BASE_CARD_MM;
-    const buildPctNodes = (pct, numColor) => {
-        const isEmpty = pct === null || pct === undefined || pct === '';
-        const pStr = isEmpty ? '' : String(Math.max(50, Math.min(100, Math.round(Number(pct) || 100))));
-        const wrap = mk('span', { display: 'inline-flex', alignItems: 'center', gap: '1px', lineHeight: '1' });
-        if (pStr) {
-            wrap.appendChild(mk('span', { color: numColor, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: pStr }));
-        }
-        wrap.appendChild(mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '%' }));
-        return wrap;
-    };
-    const buildMmNodes = (pct, baseMm, numColor) => {
-        const isEmpty = pct === null || pct === undefined || pct === '';
-        const mmStr = isEmpty ? '' : formatMmNum(baseMm * (Math.max(50, Math.min(100, Math.round(Number(pct) || 100))) / 100));
-        const wrap = mk('span', { display: 'inline-flex', alignItems: 'center', gap: '1px', lineHeight: '1' });
-        wrap.appendChild(mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '↕' }));
-        if (mmStr) {
-            wrap.appendChild(mk('span', { color: numColor, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: mmStr }));
-        }
-        wrap.appendChild(mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: 'мм.' }));
-        return wrap;
-    };
-    const renderSizePairInto = (targetEl, pct, baseMm, numColor) => {
-        targetEl.textContent = '';
-        targetEl.appendChild(buildPctNodes(pct, numColor));
-        if (baseMm && baseMm > 0) {
-            targetEl.append(
-                mk('span', { color: '#555', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1', margin: '0 2px' }, { textContent: '|' }),
-                buildMmNodes(pct, baseMm, numColor)
-            );
-        }
-    };
-    let activeSizePop = null;
-    let activeSizePopCleanup = null;
-    const closeSizePopover = () => {
-        if (activeSizePop) {
-            activeSizePop.remove();
-            activeSizePop = null;
-            document.body.style.overflow = window.innerWidth <= 900 ? '' : 'hidden';
-        }
-        if (activeSizePopCleanup) {
-            const fn = activeSizePopCleanup;
-            activeSizePopCleanup = null;
-            fn();
-        }
-    };
-    document.addEventListener('pointerdown', (e) => {
-        if (activeSizePop && !activeSizePop.contains(e.target)) closeSizePopover();
-    });
-    const openSizePopover = (anchorEl, initPct, getAxisInfo, onSave, onClose = null, onDismiss = null) => {
-        closeSizePopover();
-        activeSizePopCleanup = onClose;
-        const info = getAxisInfo ? getAxisInfo() : { baseMm: BASE_CARD_MM };
-        const baseMm = info && info.baseMm > 0 ? info.baseMm : BASE_CARD_MM;
-        let curPct = Math.max(50, Math.min(100, Math.round(Number(initPct) || 100)));
-        document.body.style.overflow = 'hidden';
-        const pop = mk('div', {
-            position: 'fixed', zIndex: '9999', background: '#1e1e26',
-            border: `1px solid ${ACCENT}`, borderRadius: '8px', padding: '8px',
-            boxShadow: '0 10px 28px rgba(0,0,0,0.75)', display: 'flex', flexDirection: 'column',
-            alignItems: 'center', gap: '8px', fontFamily: 'monospace',
-            userSelect: 'none', touchAction: 'none', width: '110px', boxSizing: 'border-box'
-        });
-        pop.onpointerdown = (e) => e.stopPropagation();
-        pop.ontouchmove = (e) => { e.preventDefault(); e.stopPropagation(); };
-        const mainRow = mk('div', {
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%'
-        });
-        const leftCol = mk('div', {
-            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-            gap: '5px', width: '62px', flexShrink: '0'
-        });
-        const makeStepIconBtn = (isPlus, delta) => {
-            const b = mk('button', {
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                width: '24px', height: '24px', padding: '0',
-                background: '#25252e', color: '#e6e6e6', border: '1px solid #444',
-                borderRadius: '4px', cursor: 'pointer', flexShrink: '0'
-            }, { type: 'button', title: isPlus ? 'Увеличить на 1%' : 'Уменьшить на 1%' });
-            const s = svgEl('svg', { width: '13', height: '13', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round' });
-            if (isPlus) {
-                s.append(svgEl('line', { x1: '12', y1: '5', x2: '12', y2: '19' }), svgEl('line', { x1: '5', y1: '12', x2: '19', y2: '12' }));
-            } else {
-                s.append(svgEl('line', { x1: '5', y1: '12', x2: '19', y2: '12' }));
-            }
-            b.appendChild(s);
-            b.onmouseenter = () => { if (!b.disabled) { b.style.borderColor = ACCENT; b.style.color = ACCENT; } };
-            b.onmouseleave = () => { if (!b.disabled) { b.style.borderColor = '#444'; b.style.color = '#e6e6e6'; } };
-            b.onclick = () => {
-                if (b.disabled) return;
-                curPct = Math.max(50, Math.min(100, curPct + delta));
-                syncPop();
-            };
-            return b;
-        };
-        const btnPlus = makeStepIconBtn(true, 1);
-        const valBox = mk('div', {
-            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', padding: '2px 0'
-        });
-        const btnMinus = makeStepIconBtn(false, -1);
-        leftCol.append(btnPlus, valBox, btnMinus);
-        const sliderWrap = mk('div', {
-            position: 'relative', width: '26px', height: '104px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            cursor: 'pointer', touchAction: 'none'
-        });
-        const trackBg = mk('div', {
-            position: 'relative', width: '6px', height: '92px',
-            background: '#2c2c36', borderRadius: '3px', pointerEvents: 'none'
-        });
-        const trackFill = mk('div', {
-            position: 'absolute', left: '0', right: '0', bottom: '0',
-            background: ACCENT, borderRadius: '3px', pointerEvents: 'none'
-        });
-        const thumbEl = mk('div', {
-            position: 'absolute', left: '50%', width: '16px', height: '16px',
-            transform: 'translate(-50%, 50%)', borderRadius: '50%',
-            background: ACCENT, border: '2px solid #fff',
-            boxShadow: '0 1px 4px rgba(0,0,0,0.6)', pointerEvents: 'none', boxSizing: 'border-box'
-        });
-        trackBg.append(trackFill, thumbEl);
-        sliderWrap.appendChild(trackBg);
-        mainRow.append(leftCol, sliderWrap);
-        const btnsRow = mk('div', {
-            display: 'flex', alignItems: 'center', gap: '6px', width: '100%'
-        });
-        const closeBtn = mk('button', {
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            flex: '1', height: '26px', background: '#25252e', color: '#ccc',
-            border: '1px solid #444', borderRadius: '5px', cursor: 'pointer'
-        }, { type: 'button', title: 'Закрыть' });
-        const closeSvg = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round' });
-        closeSvg.append(svgEl('line', { x1: '18', y1: '6', x2: '6', y2: '18' }), svgEl('line', { x1: '6', y1: '6', x2: '18', y2: '18' }));
-        closeBtn.appendChild(closeSvg);
-        closeBtn.onmouseenter = () => { closeBtn.style.borderColor = ACCENT; closeBtn.style.color = ACCENT; };
-        closeBtn.onmouseleave = () => { closeBtn.style.borderColor = '#444'; closeBtn.style.color = '#ccc'; };
-        closeBtn.onclick = () => {
-            if (onDismiss) onDismiss();
-            closeSizePopover();
-        };
-        const saveBtn = mk('button', {
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            flex: '1', height: '26px', background: ACCENT, color: '#fff',
-            border: 'none', borderRadius: '5px', cursor: 'pointer'
-        }, { type: 'button', title: 'Сохранить' });
-        const saveSvg = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-        saveSvg.append(
-            svgEl('path', { d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z' }),
-            svgEl('polyline', { points: '17 21 17 13 7 13 7 21' }),
-            svgEl('polyline', { points: '7 3 7 8 15 8' })
-        );
-        saveBtn.appendChild(saveSvg);
-        const setStepDisabled = (btn, dis) => {
-            btn.disabled = dis;
-            btn.style.background = dis ? '#1a1a20' : '#25252e';
-            btn.style.color = dis ? '#444' : '#e6e6e6';
-            btn.style.borderColor = dis ? '#2b2b34' : '#444';
-            btn.style.cursor = dis ? 'not-allowed' : 'pointer';
-        };
-        const syncPop = () => {
-            valBox.textContent = '';
-            valBox.appendChild(buildPctNodes(curPct, ACCENT));
-            if (baseMm > 0) valBox.appendChild(buildMmNodes(curPct, baseMm, ACCENT));
-            const ratio = (curPct - 50) / 50;
-            const pctPos = `${(ratio * 100).toFixed(2)}%`;
-            trackFill.style.height = pctPos;
-            thumbEl.style.bottom = pctPos;
-            setStepDisabled(btnPlus, curPct >= 100);
-            setStepDisabled(btnMinus, curPct <= 50);
-        };
-        const updateFromClientY = (clientY) => {
-            const r = trackBg.getBoundingClientRect();
-            const ratio = Math.max(0, Math.min(1, (r.bottom - clientY) / Math.max(1, r.height)));
-            const nextPct = Math.round(50 + ratio * 50);
-            if (nextPct !== curPct) {
-                curPct = nextPct;
-                syncPop();
-            }
-        };
-        let draggingSlider = false;
-        sliderWrap.onpointerdown = (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            draggingSlider = true;
-            if (sliderWrap.setPointerCapture) {
-                try { sliderWrap.setPointerCapture(e.pointerId); } catch (err) {}
-            }
-            updateFromClientY(e.clientY);
-        };
-        sliderWrap.onpointermove = (e) => {
-            if (!draggingSlider) return;
-            e.preventDefault();
-            e.stopPropagation();
-            updateFromClientY(e.clientY);
-        };
-        const stopDrag = (e) => {
-            if (!draggingSlider) return;
-            draggingSlider = false;
-            if (sliderWrap.releasePointerCapture) {
-                try { sliderWrap.releasePointerCapture(e.pointerId); } catch (err) {}
-            }
-        };
-        sliderWrap.onpointerup = stopDrag;
-        sliderWrap.onpointercancel = stopDrag;
-        saveBtn.onclick = () => {
-            closeSizePopover();
-            if (onSave) onSave(curPct);
-        };
-        btnsRow.append(closeBtn, saveBtn);
-        syncPop();
-        pop.append(mainRow, btnsRow);
-        document.body.appendChild(pop);
-        activeSizePop = pop;
-        const aRect = anchorEl.getBoundingClientRect();
-        const pRect = pop.getBoundingClientRect();
-        let left = aRect.left + (aRect.width - pRect.width) / 2;
-        let top = aRect.bottom + 6;
-        if (left < 8) left = 8;
-        if (left + pRect.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - pRect.width - 8);
-        if (top + pRect.height > window.innerHeight - 8) top = Math.max(8, aRect.top - pRect.height - 6);
-        pop.style.left = `${Math.round(left)}px`;
-        pop.style.top = `${Math.round(top)}px`;
-    };
-    const makePctInput = (initVal, title, onCommit, getAxisInfo = null, nullable = false) => {
-        const normVal = (v) => (nullable && (v === null || v === undefined || v === ''))
-            ? null
-            : Math.max(50, Math.min(100, Math.round(Number(v) || 100)));
-        let curVal = normVal(initVal);
-        let isOpen = false;
-        const btn = mk('button', {
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            background: '#1e1e26',
-            border: '1px solid transparent', borderRadius: '0',
-            padding: '1px 4px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle',
-            cursor: 'pointer', whiteSpace: 'nowrap'
-        }, { type: 'button', title });
-        const applyBorderStyle = (hovered = false) => {
-            if (isOpen) {
-                btn.style.backgroundImage = 'none';
-                btn.style.border = `1px solid ${ACCENT}`;
-            } else {
-                const c = hovered ? ACCENT : '#66667a';
-                btn.style.border = '1px solid transparent';
-                btn.style.backgroundImage = `linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c})`;
-                btn.style.backgroundSize = '4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px';
-                btn.style.backgroundPosition = '0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%';
-                btn.style.backgroundRepeat = 'no-repeat';
-            }
-        };
-        applyBorderStyle(false);
-        const renderText = () => {
-            const info = getAxisInfo ? getAxisInfo() : null;
-            renderSizePairInto(btn, curVal, info ? info.baseMm : 0, ACCENT);
-        };
-        renderText();
-        btn.onmouseenter = () => { if (!isOpen) applyBorderStyle(true); };
-        btn.onmouseleave = () => { if (!isOpen) applyBorderStyle(false); };
-        btn.onclick = (e) => {
-            e.stopPropagation();
-            isOpen = true;
-            applyBorderStyle(false);
-            openSizePopover(btn, curVal === null ? 100 : curVal, getAxisInfo, (nextVal) => {
-                curVal = nextVal;
-                renderText();
-                if (onCommit) onCommit(curVal);
-            }, () => {
-                isOpen = false;
-                applyBorderStyle(false);
-            }, nullable ? () => {
-                curVal = null;
-                renderText();
-                if (onCommit) onCommit(null);
-            } : null);
-        };
-        return {
-            el: btn,
-            refresh: renderText,
-            getValue: () => curVal,
-            setValue: (v) => {
-                curVal = normVal(v);
-                renderText();
-            }
-        };
-    };
-    const makePctBadge = (val, box = null, orient = 'h') => {
-        const baseMm = getBaseAxisMm(box, orient);
+    const makePctInput = (initVal, title, onCommit) => {
         const wrap = mk('div', {
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '1px',
             background: '#1e1e26',
             backgroundImage: 'linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a)',
             backgroundSize: '4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px',
             backgroundPosition: '0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%',
             backgroundRepeat: 'no-repeat',
             border: 'none', borderRadius: '0',
-            padding: '1px 4px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle', flexShrink: '0',
-            userSelect: 'none', whiteSpace: 'nowrap'
+            padding: '1px 3px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle'
+        }, { title });
+        const setCornersColor = (c) => {
+            wrap.style.backgroundImage = `linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c}),linear-gradient(${c},${c})`;
+        };
+        const inp = mk('input', {
+            width: `${Math.max(1, String(initVal).length)}ch`, minWidth: '1ch', maxWidth: '3ch',
+            background: 'transparent', border: 'none', outline: 'none', color: ACCENT,
+            fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', textAlign: 'right', padding: '0', margin: '0'
+        }, { type: 'text', inputMode: 'numeric', maxLength: 3, value: String(initVal) });
+        const pctSign = mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', userSelect: 'none' }, { textContent: '%' });
+        wrap.append(inp, pctSign);
+        const resize = () => { inp.style.width = `${Math.max(1, inp.value.length)}ch`; };
+        const commit = () => {
+            const digits = inp.value.replace(/[^\d]/g, '');
+            const num = digits === '' ? 100 : Math.max(50, Math.min(100, parseInt(digits, 10)));
+            inp.value = String(num);
+            resize();
+            if (onCommit) onCommit(num);
+        };
+        inp.onfocus = () => { setCornersColor(ACCENT); inp.select(); };
+        inp.onblur = () => { setCornersColor('#66667a'); commit(); };
+        inp.oninput = () => { inp.value = inp.value.replace(/[^\d]/g, '').slice(0, 3); resize(); };
+        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
+        wrap.onclick = () => inp.focus();
+        return { el: wrap, input: inp, getValue: () => parseInt(inp.value, 10) || 100, setValue: (v) => { inp.value = String(v); resize(); } };
+    };
+    const makePctBadge = (val) => {
+        const wrap = mk('div', {
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '1px',
+            background: '#1e1e26',
+            backgroundImage: 'linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a),linear-gradient(#66667a,#66667a)',
+            backgroundSize: '4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px, 4px 1.5px, 1.5px 4px',
+            backgroundPosition: '0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%',
+            backgroundRepeat: 'no-repeat',
+            border: 'none', borderRadius: '0',
+            padding: '1px 3px', height: '20px', boxSizing: 'border-box', verticalAlign: 'middle', flexShrink: '0', userSelect: 'none'
         });
-        renderSizePairInto(wrap, val, baseMm, '#9e9eb3');
+        const numSpan = mk('span', { color: '#9e9eb3', fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', lineHeight: '1' }, { textContent: String(val) });
+        const pctSign = mk('span', { color: '#888', fontFamily: 'monospace', fontSize: '11px', lineHeight: '1' }, { textContent: '%' });
+        wrap.append(numSpan, pctSign);
         return wrap;
     };
     const makeChkBox = (title, checkedInit, onChange) => {
@@ -1691,7 +1370,7 @@
     };
     let hoverTipEl = null;
     const cloneCanvasVisual = (srcCv, maxW, maxH) => {
-        const pxPerPt = getPxPerMm() * (25.4 / 72);
+        const pxPerPt = 96 / 72;
         const ptW = Number(srcCv.dataset.ptW) || (srcCv.width / 2);
         const ptH = Number(srcCv.dataset.ptH) || (srcCv.height / 2);
         const naturalW = Math.round(ptW * pxPerPt);
@@ -1704,8 +1383,7 @@
             height: `${dispH}px`,
             display: 'block',
             background: '#fff',
-            margin: '0 auto',
-            flexShrink: '0'
+            margin: '0 auto'
         });
         out.width = srcCv.width;
         out.height = srcCv.height;
@@ -1751,186 +1429,72 @@
         if (hoverTipEl) hoverTipEl.style.display = 'none';
     };
     const showCardMobileModal = (srcCv, sizeText) => {
-        const pxPerPt = getPxPerMm() * (25.4 / 72);
-        const ptW = Number(srcCv.dataset.ptW) || (srcCv.width / 2);
-        const ptH = Number(srcCv.dataset.ptH) || (srcCv.height / 2);
-        const natW = Math.round(ptW * pxPerPt);
-        const natH = Math.round(ptH * pxPerPt);
-        const availW = window.innerWidth - 52;
-        const availH = window.innerHeight - 90;
-        const shouldRotate = natW > availW && natH <= availW;
         const ov = mk('div', {
             position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.78)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            zIndex: '9999', padding: '12px'
+            zIndex: '9999', padding: '16px'
         });
         const md = mk('div', {
             background: '#1e1e26', border: `1px solid ${ACCENT}`, borderRadius: '10px',
-            padding: '12px', boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
+            padding: '14px', boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
             display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px',
-            transform: shouldRotate ? 'rotate(90deg)' : 'none',
-            transformOrigin: 'center center'
+            maxWidth: '92vw'
         });
-        const maxW = shouldRotate ? availH : availW;
-        const maxH = shouldRotate ? availW : availH;
+        const maxW = window.innerWidth - 64;
+        const maxH = window.innerHeight - 120;
         md.appendChild(cloneCanvasVisual(srcCv, maxW, maxH));
         if (sizeText) {
             md.appendChild(mk('div', {
-                fontFamily: 'monospace', fontSize: '13px', fontWeight: '700', color: '#e6e6e6', whiteSpace: 'nowrap'
+                fontFamily: 'monospace', fontSize: '13px', fontWeight: '700', color: '#e6e6e6'
             }, { textContent: sizeText }));
         }
         ov.onclick = () => ov.remove();
         ov.appendChild(md);
         document.body.appendChild(ov);
     };
-    const openRulerCalibrationModal = () => {
-        const refMm = window.innerWidth < 460 ? 50 : 100;
-        let curPxPerMm = getPxPerMm();
-        const ov = mk('div', {
-            position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.82)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            zIndex: '9999', padding: '16px', boxSizing: 'border-box'
-        });
-        const md = mk('div', {
-            background: '#1e1e26', border: `1px solid ${ACCENT}`, borderRadius: '10px',
-            padding: '16px', boxShadow: '0 10px 30px rgba(0,0,0,0.75)',
-            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px',
-            color: '#e6e6e6', fontFamily: 'sans-serif', maxWidth: '96vw', boxSizing: 'border-box'
-        });
-        md.onclick = (e) => e.stopPropagation();
-        const titleEl = mk('div', {
-            fontSize: '14px', fontWeight: '700', color: ACCENT, textAlign: 'center'
-        }, { textContent: `Калибровка масштаба экрана (${refMm} мм)` });
-        const hintEl = mk('div', {
-            fontSize: '12px', color: '#9e9eb3', textAlign: 'center', maxWidth: '380px', lineHeight: '1.35'
-        }, { textContent: `Приложите линейку к экрану и совместите края шкалы с отметкой ${refMm} мм.` });
-        const rulerCv = mk('canvas', {
-            display: 'block', background: '#121216', border: '1px solid #444', borderRadius: '4px'
-        });
-        const infoLbl = mk('div', {
-            fontFamily: 'monospace', fontSize: '12px', color: '#ccc'
-        });
-        const ctrlRow = mk('div', {
-            display: 'flex', alignItems: 'center', gap: '8px', width: '100%', maxWidth: '340px'
-        });
-        const mkStep = (lbl, deltaPx) => {
-            const b = mk('button', {
-                width: '28px', height: '28px', padding: '0', background: '#25252e',
-                color: '#e6e6e6', border: '1px solid #444', borderRadius: '5px',
-                fontSize: '16px', fontWeight: '700', cursor: 'pointer', flexShrink: '0'
-            }, { type: 'button', textContent: lbl });
-            b.onmouseenter = () => { b.style.borderColor = ACCENT; b.style.color = ACCENT; };
-            b.onmouseleave = () => { b.style.borderColor = '#444'; b.style.color = '#e6e6e6'; };
-            b.onclick = () => {
-                const nextW = Math.max(refMm * 2, Math.min(window.innerWidth - 48, Math.round(refMm * curPxPerMm + deltaPx)));
-                curPxPerMm = nextW / refMm;
-                syncRuler();
-            };
-            return b;
-        };
-        const minW = refMm * 2;
-        const maxW = Math.max(minW + 50, window.innerWidth - 48);
-        const slider = mk('input', {
-            flex: '1', accentColor: ACCENT, cursor: 'pointer', margin: '0'
-        }, { type: 'range', min: String(minW), max: String(maxW), step: '1' });
-        const drawRuler = (barW) => {
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            const padX = 12;
-            const totalW = barW + padX * 2;
-            const totalH = 48;
-            rulerCv.style.width = `${totalW}px`;
-            rulerCv.style.height = `${totalH}px`;
-            rulerCv.width = Math.round(totalW * dpr);
-            rulerCv.height = Math.round(totalH * dpr);
-            const ctx = rulerCv.getContext('2d');
-            ctx.scale(dpr, dpr);
-            ctx.fillStyle = '#121216';
-            ctx.fillRect(0, 0, totalW, totalH);
-            ctx.strokeStyle = ACCENT;
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(padX, 6);
-            ctx.lineTo(padX, 34);
-            ctx.moveTo(padX + barW, 6);
-            ctx.lineTo(padX + barW, 34);
-            ctx.moveTo(padX, 14);
-            ctx.lineTo(padX + barW, 14);
-            ctx.stroke();
-            ctx.fillStyle = '#e6e6e6';
-            ctx.font = '10px monospace';
-            ctx.textAlign = 'center';
-            for (let mm = 0; mm <= refMm; mm += 5) {
-                const x = padX + (mm / refMm) * barW;
-                const isMajor = mm % 10 === 0;
-                ctx.strokeStyle = isMajor ? '#e6e6e6' : '#666';
-                ctx.lineWidth = isMajor ? 1.5 : 1;
-                ctx.beginPath();
-                ctx.moveTo(x, 14);
-                ctx.lineTo(x, isMajor ? 28 : 22);
-                ctx.stroke();
-                if (isMajor) {
-                    ctx.fillText(String(mm), x, 41);
-                }
-            }
-        };
-        const syncRuler = () => {
-            const barW = Math.max(minW, Math.min(maxW, Math.round(refMm * curPxPerMm)));
-            curPxPerMm = barW / refMm;
-            slider.value = String(barW);
-            infoLbl.textContent = `${refMm} мм = ${barW} px (${curPxPerMm.toFixed(2)} px/мм)`;
-            drawRuler(barW);
-        };
-        slider.oninput = () => {
-            const barW = parseInt(slider.value, 10) || Math.round(refMm * DEFAULT_PX_PER_MM);
-            curPxPerMm = barW / refMm;
-            syncRuler();
-        };
-        ctrlRow.append(mkStep('−', -1), slider, mkStep('+', 1));
-        const btnRow = mk('div', {
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%'
-        });
-        const mkActionBtn = (txt, isPrimary, onClick) => {
-            const b = mk('button', {
-                padding: '6px 14px', borderRadius: '5px', fontSize: '12px', fontWeight: '700',
-                cursor: 'pointer', border: isPrimary ? 'none' : '1px solid #444',
-                background: isPrimary ? ACCENT : '#25252e',
-                color: isPrimary ? '#fff' : '#e6e6e6'
-            }, { type: 'button', textContent: txt });
-            b.onclick = onClick;
-            return b;
-        };
-        const btnReset = mkActionBtn('Сброс', false, () => {
-            curPxPerMm = DEFAULT_PX_PER_MM;
-            savePxPerMm(null);
-            syncRuler();
-        });
-        const btnCancel = mkActionBtn('Закрыть', false, () => ov.remove());
-        const btnOk = mkActionBtn('Сохранить', true, () => {
-            savePxPerMm(curPxPerMm);
-            ov.remove();
-        });
-        btnRow.append(btnReset, btnCancel, btnOk);
-        syncRuler();
-        md.append(titleEl, hintEl, rulerCv, infoLbl, ctrlRow, btnRow);
-        ov.onclick = () => ov.remove();
-        ov.appendChild(md);
-        document.body.appendChild(ov);
-    };
-    const EQUIP_LABELS = {
-        island: { title: 'Островные стеллажи', text: 'Островные стеллажи' },
-        wall: { title: 'Пристенные стеллажи (С)', text: 'Пристенные стеллажи' },
-        endA: { title: 'Торцы А', text: 'Торцы А' },
-        endB: { title: 'Торцы Б', text: 'Торцы Б' },
-        cart: { title: 'Тележки (Т)', text: 'Тележки' },
-        iz: { title: 'Интернет-заказы (ИЗ)', text: 'Интернет-заказы' },
-        uiShowcase: { title: 'Ювелирные украшения — витрина', text: 'ЮИ витрина' },
-        uiStorage: { title: 'ЮИ Накопитель (Н)', text: 'ЮИ накопитель' }
+    const EQUIP_ICONS = {
+        island: {
+            title: 'Островной стеллаж',
+            build: () => [
+                svgEl('rect', { x: 6, y: 3, width: 12, height: 18, rx: 2 }),
+                svgEl('line', { x1: 12, y1: 3, x2: 12, y2: 21 })
+            ]
+        },
+        wall: {
+            title: 'Пристенный стеллаж (С)',
+            build: () => [
+                svgEl('line', { x1: 4, y1: 3, x2: 4, y2: 21, 'stroke-width': 3 }),
+                svgEl('path', { d: 'M17.5 8.5a5 5 0 1 0 0 7', 'stroke-width': 2.3 })
+            ]
+        },
+        endA: {
+            title: 'Торец А',
+            build: () => [
+                svgEl('line', { x1: 4, y1: 3.5, x2: 20, y2: 3.5, 'stroke-width': 2.6 }),
+                svgEl('path', { d: 'M8 20l4-11 4 11M9.3 16.5h5.4', 'stroke-width': 2.1 })
+            ]
+        },
+        endB: {
+            title: 'Торец Б',
+            build: () => [
+                svgEl('path', { d: 'M8.5 4h6.5M8.5 4v12h4.5a3 3 0 0 0 0-6H8.5', 'stroke-width': 2.1 }),
+                svgEl('line', { x1: 4, y1: 20.5, x2: 20, y2: 20.5, 'stroke-width': 2.6 })
+            ]
+        },
+        cart: {
+            title: 'Телега (Т)',
+            build: () => [
+                svgEl('path', { d: 'M5 5h14M12 5v10.5', 'stroke-width': 2.4 }),
+                svgEl('circle', { cx: 8.5, cy: 19.2, r: 1.8, fill: 'currentColor', stroke: 'none' }),
+                svgEl('circle', { cx: 15.5, cy: 19.2, r: 1.8, fill: 'currentColor', stroke: 'none' })
+            ]
+        }
     };
     const analyzeMeta = (pd) => {
         const parsedRows = pd.rows.map((p) => parseProps(p.label));
         return { parsedRows };
     };
-    function createFilterTable(pd, meta, getRowOrientState, onApply, savedFlt, spoilerState, onClear) {
+    function createFilterTable(pd, meta, getRowOrientState, onApply, savedFlt, spoilerState) {
         const makePlusSvg = () => {
             const s = svgEl('svg', { width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.6', 'stroke-linecap': 'round' });
             s.append(svgEl('line', { x1: '12', y1: '5', x2: '12', y2: '19' }), svgEl('line', { x1: '5', y1: '12', x2: '19', y2: '12' }));
@@ -1942,13 +1506,14 @@
             boxSizing: 'border-box', tableLayout: 'fixed'
         }, { className: 'qr-flt-table' });
         const colGroup = mk('colgroup');
-        for (let ci = 0; ci < 6; ci++) {
-            colGroup.appendChild(mk('col', { width: '16.6667%' }));
-        }
+        colGroup.append(
+            mk('col', { width: '50%' }),
+            mk('col', { width: '50%' })
+        );
         tbl.appendChild(colGroup);
         const thead = mk('thead');
         const hRow = mk('tr', { height: '32px', background: '#25252e', borderBottom: '1px solid #444' });
-        const thMerged = mk('th', { padding: '4px 10px', textAlign: 'left', fontWeight: '700', boxSizing: 'border-box' }, { colSpan: 6 });
+        const thMerged = mk('th', { padding: '4px 10px', textAlign: 'left', fontWeight: '700', boxSizing: 'border-box' }, { colSpan: 2 });
         const hWrap = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' });
         const hLeftGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '10px', flex: '1', minWidth: '0' });
         const hTitle = mk('span', { color: ACCENT, fontSize: '13px', fontWeight: '700', flexShrink: '0' }, { textContent: 'Фильтры' });
@@ -2027,12 +1592,24 @@
         hRow.appendChild(thMerged);
         thead.appendChild(hRow);
         const tbody = mk('tbody');
-        const makeFltCell = (tr, span, hasRightBorder, modClass, label) => {
-            const td = mk('td', {
-                height: '45px', padding: '0 8px',
-                borderRight: hasRightBorder ? '1px solid #333' : 'none',
-                verticalAlign: 'top', boxSizing: 'border-box', overflow: 'hidden'
-            }, { colSpan: span, className: modClass });
+        const gridCells = Array.of();
+        for (let r = 0; r < 4; r++) {
+            const tr = mk('tr', { height: '45px', borderBottom: r < 3 ? '1px solid #2b2b34' : 'none' });
+            const pair = Array.of();
+            for (let c = 0; c < 2; c++) {
+                const td = mk('td', {
+                    width: '50%', height: '45px', padding: '0 8px',
+                    borderRight: c === 0 ? '1px solid #333' : 'none',
+                    verticalAlign: 'top', boxSizing: 'border-box', overflow: 'hidden'
+                });
+                tr.appendChild(td);
+                pair.push(td);
+            }
+            tbody.appendChild(tr);
+            gridCells.push(pair);
+        }
+        const mountCell = (rowIdx, colIdx, label) => {
+            const td = gridCells[rowIdx][colIdx];
             const rowWrap = mk('div', {
                 display: 'flex', alignItems: 'flex-start', gap: '6px', width: '100%', height: '44px',
                 paddingTop: '6px', boxSizing: 'border-box'
@@ -2043,33 +1620,25 @@
             }, { textContent: `${label}:` });
             rowWrap.appendChild(lblSpan);
             td.appendChild(rowWrap);
-            tr.appendChild(td);
             return rowWrap;
         };
-        const tr1 = mk('tr', { height: '45px', borderBottom: '1px solid #2b2b34' });
-        const cellEquip = makeFltCell(tr1, 6, false, 'qr-flt-c-full', 'Вид');
-        const tr2 = mk('tr', { height: '45px', borderBottom: '1px solid #2b2b34' });
-        const cellNum1 = makeFltCell(tr2, 3, true, 'qr-flt-c-full', '№(1)');
-        const cellNum2 = makeFltCell(tr2, 3, false, 'qr-flt-c-full', '№(2)');
-        const tr3 = mk('tr', { height: '45px', borderBottom: '1px solid #2b2b34' });
-        const cellNum3 = makeFltCell(tr3, 3, true, 'qr-flt-c-full', '№(3)');
-        const cellNum4 = makeFltCell(tr3, 3, false, 'qr-flt-c-full', '№(4)');
-        const tr4 = mk('tr', { height: '45px', borderBottom: 'none' });
-        const cellSide = makeFltCell(tr4, 2, true, 'qr-flt-c-half qr-flt-c-half-l', 'Старт/Финиш');
-        const cellOrient = makeFltCell(tr4, 2, true, 'qr-flt-c-half', 'Ориентация карточек');
-        const cellPct = makeFltCell(tr4, 2, false, 'qr-flt-c-full', 'Размер карточек');
-        tbody.append(tr1, tr2, tr3, tr4);
+        const cellEquip = mountCell(0, 0, 'Вид');
+        const cellSide = mountCell(1, 0, 'Старт/Финиш');
+        const cellOrient = mountCell(2, 0, 'Ориентация карточек');
+        const cellPct = mountCell(3, 0, 'Размер карточек');
+        const cellNum1 = mountCell(0, 1, '№(1)');
+        const cellNum2 = mountCell(1, 1, '№(2)');
+        const cellNum3 = mountCell(2, 1, '№(3)');
+        const cellNum4 = mountCell(3, 1, '№(4)');
         if (!savedFlt.initialized) {
             savedFlt.initialized = true;
             savedFlt.equips = new Set();
             savedFlt.numTokens = Array.of();
-            savedFlt.num2Tokens = Array.of();
             savedFlt.colors = new Set();
             savedFlt.sides = new Set();
-            savedFlt.orientMode = 'none';
-            savedFlt.pctVal = null;
+            savedFlt.orientMode = 'h';
+            savedFlt.pctVal = 100;
         }
-        if (!Array.isArray(savedFlt.num2Tokens)) savedFlt.num2Tokens = Array.of();
         const makeToggleBtn = (buildContent, title, isRound = false, customW = '24px', customH = '24px') => {
             const b = mk('button', {
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -2102,19 +1671,15 @@
             b.onmouseleave = () => { if (st.enabled) st.paint(); };
             return st;
         };
-        const equipWrap = mk('div', {
-            display: 'flex', alignItems: 'flex-start', gap: '5px', flexWrap: 'nowrap',
-            overflowX: 'auto', overflowY: 'hidden', flex: '1', minWidth: '0', height: '38px', boxSizing: 'border-box'
-        });
+        const equipWrap = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '5px' });
         const equipBtns = new Map();
         for (const key of Object.keys(EQUIP_ORDER)) {
-            const info = EQUIP_LABELS[key];
+            const info = EQUIP_ICONS[key];
             const st = makeToggleBtn((b) => {
-                b.textContent = info.text;
-                b.style.width = 'auto';
-                b.style.padding = '0 8px';
-                b.style.whiteSpace = 'nowrap';
-            }, info.title, false, 'auto');
+                const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+                s.append(...info.build());
+                b.appendChild(s);
+            }, info.title, false, '24px');
             st.active = savedFlt.equips.has(key);
             st.el.onclick = () => {
                 if (!st.enabled) return;
@@ -2143,18 +1708,30 @@
             sideWrap.appendChild(st.el);
         }
         cellSide.appendChild(sideWrap);
-        const fltOrBtn = makeOrientSwitch('Ориентация карточек (не задана / горизонтальная / вертикальная / обе)', savedFlt.orientMode || 'none', pd.rows.length > 0, (curMode) => {
-            const nextM = curMode === 'none' ? 'h' : (curMode === 'h' ? 'v' : (curMode === 'v' ? 'both' : 'none'));
+        const fltOrBtn = makeOrientSwitch('Ориентация карточек (обе / горизонтальная / вертикальная)', savedFlt.orientMode || 'h', pd.rows.length > 0, (curMode) => {
+            const nextM = curMode === 'both' ? 'h' : (curMode === 'h' ? 'v' : 'both');
             savedFlt.orientMode = nextM;
             fltOrBtn.setMode(nextM, true);
             refreshAvailability();
         });
         cellOrient.appendChild(fltOrBtn.el);
-        const getFilterAxisInfo = () => ({ baseMm: BASE_CARD_MM });
-        const fltPctCtrl = makePctInput(savedFlt.pctVal ?? null, 'Размер карточек (не задан / 50–100%)', (v) => {
+        const fltPctCtrl = makePctInput(savedFlt.pctVal || 100, 'Размер карточек (50–100%)', (v) => {
             savedFlt.pctVal = v;
-        }, getFilterAxisInfo, true);
+        });
         cellPct.appendChild(fltPctCtrl.el);
+        let availNumsOrdered = Array.of();
+        let availNumsSet = new Set();
+        const isSingleNumValid = (val) => {
+            const v = String(val || '').trim();
+            return Boolean(v && availNumsSet.has(v));
+        };
+        const isRangeValid = (v1, v2) => {
+            const a = String(v1 || '').trim(), b = String(v2 || '').trim();
+            if (!a || !b || !availNumsSet.has(a) || !availNumsSet.has(b)) return false;
+            const [x, y] = cmpNumStr(a, b) > 0 ? Array.of(b, a) : Array.of(a, b);
+            const isP = x.includes('.') || y.includes('.');
+            return availNumsOrdered.some((n) => n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0);
+        };
         const makeDisabledNumBox = () => {
             const box = mk('div', { display: 'inline-flex', alignItems: 'center', flexShrink: '0' });
             const pBtn = mk('button', {
@@ -2166,145 +1743,16 @@
             box.appendChild(pBtn);
             return box;
         };
-        const createNumLevelCtrl = (getTokens, setTokens) => {
-            let ordered = Array.of(), validSet = new Set();
-            const isSingleValid = (v) => Boolean(String(v || '').trim() && validSet.has(String(v || '').trim()));
-            const isRangeValidFn = (v1, v2) => {
-                const a = String(v1 || '').trim(), b = String(v2 || '').trim();
-                if (!a || !b || !validSet.has(a) || !validSet.has(b)) return false;
-                const [x, y] = cmpNumStr(a, b) > 0 ? Array.of(b, a) : Array.of(a, b);
-                const isP = x.includes('.') || y.includes('.');
-                return ordered.some((n) => n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0);
-            };
-            const expandTok = (tok) => {
-                const res = new Set();
-                if (tok.hasRange && isRangeValidFn(tok.v1, tok.v2)) {
-                    const [x, y] = cmpNumStr(tok.v1, tok.v2) > 0 ? Array.of(tok.v2, tok.v1) : Array.of(tok.v1, tok.v2);
-                    const isP = x.includes('.') || y.includes('.');
-                    for (const n of ordered) {
-                        if (n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0) res.add(n);
-                    }
-                } else if (!tok.hasRange && isSingleValid(tok.v1)) res.add(tok.v1.trim());
-                return res;
-            };
-            const getCovered = (skipIdx = -1) => {
-                const cov = new Set();
-                getTokens().forEach((t, i) => { if (i !== skipIdx) expandTok(t).forEach((n) => cov.add(n)); });
-                return cov;
-            };
-            const isTokValidAndNew = (tok, idx) => {
-                if (!(tok.hasRange ? isRangeValidFn(tok.v1, tok.v2) : isSingleValid(tok.v1))) return false;
-                const cov = getCovered(idx);
-                return Array.from(expandTok(tok)).some((n) => !cov.has(n));
-            };
-            const makeMiniInp = (initVal, tok, idx, isSec, onInput, onCommit) => {
-                const inp = mk('input', {
-                    width: `${Math.max(1, String(initVal || '').length)}ch`, minWidth: '1ch', maxWidth: '6ch', height: '20px',
-                    background: '#1e1e26', border: '1px solid #444', borderRadius: '4px', color: ACCENT,
-                    fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', textAlign: 'center', padding: '0 4px', outline: 'none'
-                }, { type: 'text', value: initVal || '' });
-                const syncColor = () => {
-                    inp.style.width = `${Math.max(1, inp.value.length)}ch`;
-                    if (!inp.value || tok.committed) { inp.style.color = ACCENT; return; }
-                    const val = inp.value.trim(), cov = getCovered(idx);
-                    if (!tok.hasRange) inp.style.color = (isSingleValid(val) && !cov.has(val)) ? ACCENT : '#ff5c77';
-                    else if (!isSec) inp.style.color = isSingleValid(val) ? ACCENT : '#ff5c77';
-                    else {
-                        const ok = isRangeValidFn(tok.v1, val);
-                        const hasNew = ok && Array.from(expandTok({ hasRange: true, v1: tok.v1, v2: val })).some((n) => !cov.has(n));
-                        inp.style.color = (isSingleValid(val) && (!tok.v1 || hasNew)) ? ACCENT : '#ff5c77';
-                    }
-                };
-                syncColor();
-                inp.onfocus = () => { tok.committed = false; inp.style.borderColor = ACCENT; syncColor(); };
-                inp.oninput = () => { inp.value = inp.value.replace(/[^\d.]/g, '').slice(0, 6); if (onInput) onInput(inp.value); syncColor(); };
-                inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
-                inp.onblur = (e) => { inp.style.borderColor = '#444'; if (onCommit) onCommit(e.relatedTarget); };
-                return inp;
-            };
-            const containerEl = mk('div', { display: 'inline-flex', alignItems: 'flex-start', gap: '4px', flexWrap: 'nowrap', flexShrink: '0' });
-            const addBtn = mk('button', {
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px',
-                padding: '0', background: '#25252e', color: '#ccc', border: '1px solid #444', borderRadius: '4px', cursor: 'pointer', flexShrink: '0'
-            }, { type: 'button', title: 'Добавить номер или диапазон' });
-            addBtn.appendChild(makePlusSvg());
-            const render = (focusTarget = null) => {
-                containerEl.textContent = '';
-                const list = getTokens();
-                list.forEach((tok, idx) => {
-                    if (idx > 0) containerEl.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700' }, { textContent: ',' }));
-                    const chip = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '2px', flexShrink: '0' });
-                    const commitToken = (nextFocused) => {
-                        if (nextFocused && chip.contains(nextFocused)) return;
-                        if (!isTokValidAndNew(tok, idx)) { list.splice(idx, 1); render(); return; }
-                        tok.committed = true;
-                        if (tok.hasRange) {
-                            const rSet = expandTok(tok);
-                            setTokens(list.filter((o, oI) => oI === idx || Array.from(expandTok(o)).some((n) => !rSet.has(n))));
-                        }
-                        render();
-                    };
-                    const inp1 = makeMiniInp(tok.v1, tok, idx, false, (val) => { tok.v1 = val; }, commitToken);
-                    chip.appendChild(inp1);
-                    if (!tok.hasRange) {
-                        const dashBtn = mk('button', {
-                            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '16px', height: '22px',
-                            padding: '0', background: '#1e1e26', color: '#9e9eb3', border: '1px solid #444', borderRadius: '3px',
-                            cursor: 'pointer', fontFamily: 'monospace', fontSize: '12px', fontWeight: '700'
-                        }, { type: 'button', title: 'Задать диапазон (-)', textContent: '-' });
-                        dashBtn.onmousedown = (e) => { e.preventDefault(); tok.hasRange = true; tok.committed = false; render({ idx, field: 'v2' }); };
-                        chip.appendChild(dashBtn);
-                    } else {
-                        chip.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700' }, { textContent: '-' }));
-                        const inp2 = makeMiniInp(tok.v2, tok, idx, true, (val) => { tok.v2 = val; }, commitToken);
-                        chip.appendChild(inp2);
-                        if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v2') setTimeout(() => inp2.focus(), 0);
-                    }
-                    if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v1') setTimeout(() => inp1.focus(), 0);
-                    containerEl.appendChild(chip);
-                });
-                addBtn.disabled = validSet.size === 0;
-                addBtn.style.opacity = validSet.size === 0 ? '0.4' : '1';
-                addBtn.style.cursor = validSet.size === 0 ? 'not-allowed' : 'pointer';
-                containerEl.appendChild(addBtn);
-            };
-            addBtn.onclick = () => {
-                if (addBtn.disabled) return;
-                const list = getTokens();
-                list.push({ v1: '', hasRange: false, v2: '', committed: false });
-                render({ idx: list.length - 1, field: 'v1' });
-            };
-            return {
-                el: containerEl,
-                setDomain: (items) => {
-                    const ints = new Set(), pairs = new Set();
-                    for (const v of items) if (v) (v.includes('.') ? pairs : ints).add(v);
-                    ordered = Array.from(ints).sort(cmpNumStr).concat(Array.from(pairs).sort(cmpNumStr));
-                    validSet = new Set(ordered);
-                    setTokens(validSet.size === 0 ? Array.of() : getTokens().filter((t) => (!t.v1 && !t.v2) || (t.hasRange ? isRangeValidFn(t.v1, t.v2) : isSingleValid(t.v1))));
-                    render();
-                },
-                getMatchedSet: () => {
-                    const m = new Set();
-                    for (const t of getTokens()) expandTok(t).forEach((n) => m.add(n));
-                    return m;
-                },
-                hasActiveTokens: () => getTokens().length > 0
-            };
-        };
-        const num1Scroll = mk('div', {
+        const numContainer = mk('div', {
             display: 'flex', alignItems: 'flex-start', gap: '4px', flexWrap: 'nowrap',
             overflowX: 'auto', overflowY: 'hidden', flex: '1', minWidth: '0', height: '38px', boxSizing: 'border-box'
         });
-        const num1Ctrl = createNumLevelCtrl(() => savedFlt.numTokens, (v) => { savedFlt.numTokens = v; });
-        num1Scroll.appendChild(num1Ctrl.el);
-        cellNum1.appendChild(num1Scroll);
+        cellNum1.appendChild(numContainer);
         const num2Scroll = mk('div', {
             display: 'flex', alignItems: 'flex-start', gap: '5px', flexWrap: 'nowrap',
             overflowX: 'auto', overflowY: 'hidden', flex: '1', minWidth: '0', height: '38px', boxSizing: 'border-box'
         });
-        const num2Ctrl = createNumLevelCtrl(() => savedFlt.num2Tokens, (v) => { savedFlt.num2Tokens = v; });
-        num2Scroll.appendChild(num2Ctrl.el);
+        num2Scroll.appendChild(makeDisabledNumBox());
         const colorWrap = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: '0' });
         const colorBtns = new Map();
         for (const c of COLOR_ORDER) {
@@ -2324,6 +1772,154 @@
         cellNum2.appendChild(num2Scroll);
         cellNum3.appendChild(makeDisabledNumBox());
         cellNum4.appendChild(makeDisabledNumBox());
+        const expandTokenNums = (tok) => {
+            const res = new Set();
+            if (tok.hasRange && isRangeValid(tok.v1, tok.v2)) {
+                const [x, y] = cmpNumStr(tok.v1, tok.v2) > 0 ? Array.of(tok.v2, tok.v1) : Array.of(tok.v1, tok.v2);
+                const isP = x.includes('.') || y.includes('.');
+                for (const n of availNumsOrdered) {
+                    if (n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0) res.add(n);
+                }
+            } else if (!tok.hasRange && isSingleNumValid(tok.v1)) {
+                res.add(tok.v1.trim());
+            }
+            return res;
+        };
+        const getCoveredNums = (excludeIdx = -1) => {
+            const covered = new Set();
+            savedFlt.numTokens.forEach((t, i) => {
+                if (i === excludeIdx) return;
+                for (const n of expandTokenNums(t)) covered.add(n);
+            });
+            return covered;
+        };
+        const isTokenValidAndNew = (tok, idx) => {
+            const ok = tok.hasRange ? isRangeValid(tok.v1, tok.v2) : isSingleNumValid(tok.v1);
+            if (!ok) return false;
+            const covered = getCoveredNums(idx);
+            const myNums = expandTokenNums(tok);
+            return Array.from(myNums).some((n) => !covered.has(n));
+        };
+        const makeMiniInp = (initVal, tok, idx, isSecond, onInput, onCommit) => {
+            const inp = mk('input', {
+                width: `${Math.max(1, String(initVal || '').length)}ch`,
+                minWidth: '1ch', maxWidth: '6ch', height: '20px',
+                background: '#1e1e26', border: '1px solid #444', borderRadius: '4px',
+                color: ACCENT, fontFamily: 'monospace', fontSize: '12px', fontWeight: '700',
+                textAlign: 'center', padding: '0 4px', outline: 'none', boxSizing: 'content-box'
+            }, { type: 'text', value: initVal || '' });
+            const syncColor = () => {
+                inp.style.width = `${Math.max(1, inp.value.length)}ch`;
+                if (!inp.value || tok.committed) {
+                    inp.style.color = ACCENT;
+                    return;
+                }
+                const val = inp.value.trim();
+                const covered = getCoveredNums(idx);
+                if (!tok.hasRange) {
+                    inp.style.color = (isSingleNumValid(val) && !covered.has(val)) ? ACCENT : '#ff5c77';
+                } else if (!isSecond) {
+                    inp.style.color = isSingleNumValid(val) ? ACCENT : '#ff5c77';
+                } else {
+                    const rangeOk = isRangeValid(tok.v1, val);
+                    const hasNew = rangeOk && Array.from(expandTokenNums({ hasRange: true, v1: tok.v1, v2: val })).some((n) => !covered.has(n));
+                    inp.style.color = (isSingleNumValid(val) && (!tok.v1 || hasNew)) ? ACCENT : '#ff5c77';
+                }
+            };
+            syncColor();
+            inp.onfocus = () => {
+                tok.committed = false;
+                inp.style.borderColor = ACCENT;
+                syncColor();
+            };
+            inp.oninput = () => {
+                inp.value = inp.value.replace(/[^\d.]/g, '').slice(0, 6);
+                if (onInput) onInput(inp.value);
+                syncColor();
+            };
+            inp.onkeydown = (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    inp.blur();
+                }
+            };
+            inp.onblur = (e) => {
+                inp.style.borderColor = '#444';
+                if (onCommit) onCommit(e.relatedTarget);
+            };
+            return inp;
+        };
+        const addPlusBtn = mk('button', {
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px',
+            padding: '0', background: '#25252e', color: '#ccc', border: '1px solid #444', borderRadius: '4px',
+            cursor: 'pointer', flexShrink: '0'
+        }, { type: 'button', title: 'Добавить номер или диапазон' });
+        addPlusBtn.appendChild(makePlusSvg());
+        addPlusBtn.onmouseenter = () => { if (!addPlusBtn.disabled) { addPlusBtn.style.borderColor = ACCENT; addPlusBtn.style.color = ACCENT; } };
+        addPlusBtn.onmouseleave = () => { if (!addPlusBtn.disabled) { addPlusBtn.style.borderColor = '#444'; addPlusBtn.style.color = '#ccc'; } };
+        const renderNumTokens = (focusTarget = null) => {
+            numContainer.textContent = '';
+            savedFlt.numTokens.forEach((tok, idx) => {
+                if (idx > 0) {
+                    numContainer.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700', userSelect: 'none' }, { textContent: ',' }));
+                }
+                const chip = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '2px', flexShrink: '0' });
+                const commitToken = (nextFocused) => {
+                    if (nextFocused && chip.contains(nextFocused)) return;
+                    if (!isTokenValidAndNew(tok, idx)) {
+                        savedFlt.numTokens.splice(idx, 1);
+                        renderNumTokens();
+                        return;
+                    }
+                    tok.committed = true;
+                    if (tok.hasRange) {
+                        const rangeSet = expandTokenNums(tok);
+                        savedFlt.numTokens = savedFlt.numTokens.filter((other, oIdx) => {
+                            if (oIdx === idx) return true;
+                            const otherNums = expandTokenNums(other);
+                            return Array.from(otherNums).some((n) => !rangeSet.has(n));
+                        });
+                    }
+                    renderNumTokens();
+                };
+                const inp1 = makeMiniInp(tok.v1, tok, idx, false, (val) => { tok.v1 = val; }, commitToken);
+                chip.appendChild(inp1);
+                if (!tok.hasRange) {
+                    const dashBtn = mk('button', {
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '16px', height: '22px',
+                        padding: '0', background: '#1e1e26', color: '#9e9eb3', border: '1px solid #444', borderRadius: '3px',
+                        cursor: 'pointer', fontFamily: 'monospace', fontSize: '12px', fontWeight: '700'
+                    }, { type: 'button', title: 'Задать диапазон (-)', textContent: '-' });
+                    dashBtn.onmousedown = (e) => {
+                        e.preventDefault();
+                        tok.hasRange = true;
+                        tok.committed = false;
+                        renderNumTokens({ idx, field: 'v2' });
+                    };
+                    chip.appendChild(dashBtn);
+                } else {
+                    chip.appendChild(mk('span', { color: '#777', fontFamily: 'monospace', fontWeight: '700', userSelect: 'none' }, { textContent: '-' }));
+                    const inp2 = makeMiniInp(tok.v2, tok, idx, true, (val) => { tok.v2 = val; }, commitToken);
+                    chip.appendChild(inp2);
+                    if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v2') {
+                        setTimeout(() => inp2.focus(), 0);
+                    }
+                }
+                if (focusTarget && focusTarget.idx === idx && focusTarget.field === 'v1') {
+                    setTimeout(() => inp1.focus(), 0);
+                }
+                numContainer.appendChild(chip);
+            });
+            addPlusBtn.disabled = availNumsSet.size === 0;
+            addPlusBtn.style.opacity = availNumsSet.size === 0 ? '0.4' : '1';
+            addPlusBtn.style.cursor = availNumsSet.size === 0 ? 'not-allowed' : 'pointer';
+            numContainer.appendChild(addPlusBtn);
+        };
+        addPlusBtn.onclick = () => {
+            if (addPlusBtn.disabled) return;
+            savedFlt.numTokens.push({ v1: '', hasRange: false, v2: '', committed: false });
+            renderNumTokens({ idx: savedFlt.numTokens.length - 1, field: 'v1' });
+        };
         const getAvailableSlots = () => {
             const out = Array.of();
             pd.rows.forEach((p, i) => {
@@ -2348,13 +1944,12 @@
             const byEquip = savedFlt.equips.size ? slots.filter((x) => savedFlt.equips.has(x.pr.equip)) : Array.of();
             const availColors = new Set();
             const availSides = new Set();
-            const nums1 = Array.of();
-            const nums2 = Array.of();
+            const ints = new Set();
+            const pairs = new Set();
             for (const x of byEquip) {
                 if (x.pr.color) availColors.add(x.pr.color);
                 if (x.hasSide) availSides.add(x.side);
-                if (x.pr.num1) nums1.push(x.pr.num1);
-                if (x.pr.num2) nums2.push(x.pr.num2);
+                if (x.pr.num) (x.pr.num.includes('.') ? pairs : ints).add(x.pr.num);
             }
             for (const [c, st] of colorBtns) {
                 st.enabled = availColors.has(c);
@@ -2372,9 +1967,15 @@
                 }
                 st.paint();
             }
-            num1Ctrl.setDomain(nums1);
-            num2Ctrl.setDomain(nums2);
-            if (fltPctCtrl && fltPctCtrl.refresh) fltPctCtrl.refresh();
+            const sI = Array.from(ints).sort(cmpNumStr);
+            const sP = Array.from(pairs).sort(cmpNumStr);
+            availNumsOrdered = sI.concat(sP);
+            availNumsSet = new Set(availNumsOrdered);
+            savedFlt.numTokens = availNumsSet.size === 0 ? Array.of() : savedFlt.numTokens.filter((tok) => {
+                if (!tok.v1 && !tok.v2) return true;
+                return tok.hasRange ? isRangeValid(tok.v1, tok.v2) : isSingleNumValid(tok.v1);
+            });
+            renderNumTokens();
         };
         clrBtn.onclick = () => {
             if (searchInp.value) {
@@ -2385,31 +1986,39 @@
             }
             savedFlt.equips.clear();
             savedFlt.numTokens = Array.of();
-            savedFlt.num2Tokens = Array.of();
             savedFlt.colors.clear();
             savedFlt.sides.clear();
-            savedFlt.orientMode = 'none';
-            savedFlt.pctVal = null;
-            fltOrBtn.setMode('none', true);
-            fltPctCtrl.setValue(null);
+            savedFlt.orientMode = 'h';
+            savedFlt.pctVal = 100;
+            fltOrBtn.setMode('h', true);
+            fltPctCtrl.setValue(100);
             for (const st of equipBtns.values()) st.active = false;
             for (const st of colorBtns.values()) st.active = false;
             for (const st of sideBtns.values()) st.active = false;
-            if (onClear) onClear();
             refreshAvailability();
         };
         appBtn.onclick = () => {
             const curPct = fltPctCtrl.getValue();
             savedFlt.pctVal = curPct;
+            const matchedNums = new Set();
+            for (const tok of savedFlt.numTokens) {
+                if (tok.hasRange && isRangeValid(tok.v1, tok.v2)) {
+                    const [x, y] = cmpNumStr(tok.v1, tok.v2) > 0 ? Array.of(tok.v2, tok.v1) : Array.of(tok.v1, tok.v2);
+                    const isP = x.includes('.') || y.includes('.');
+                    for (const n of availNumsOrdered) {
+                        if (n.includes('.') === isP && cmpNumStr(n, x) >= 0 && cmpNumStr(n, y) <= 0) matchedNums.add(n);
+                    }
+                } else if (!tok.hasRange && isSingleNumValid(tok.v1)) {
+                    matchedNums.add(tok.v1.trim());
+                }
+            }
             onApply({
                 equips: new Set(savedFlt.equips),
-                nums: num1Ctrl.getMatchedSet(),
-                hasNumFilter: num1Ctrl.hasActiveTokens(),
-                nums2: num2Ctrl.getMatchedSet(),
-                hasNum2Filter: num2Ctrl.hasActiveTokens(),
+                nums: matchedNums,
+                hasNumFilter: savedFlt.numTokens.length > 0,
                 colors: new Set(savedFlt.colors),
                 sides: new Set(savedFlt.sides),
-                orientMode: savedFlt.orientMode || 'none',
+                orientMode: savedFlt.orientMode || 'both',
                 pctVal: curPct
             });
         };
@@ -2418,7 +2027,7 @@
         return { el: tbl, refreshAvailability };
     }
     function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery, spoilerState, onRequestCardSprite) {
-        const selW = mk('div', { position: 'absolute', left: '393px', top: '224px', bottom: '0', width: '356px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
+        const selW = mk('div', { position: 'absolute', left: '323px', top: '224px', bottom: '0', width: '286px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
         if (spoilerState && spoilerState.cards) selW.classList.add('is-collapsed');
         const mobTitleBar = mk('div', {
             display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
@@ -2430,8 +2039,8 @@
             selW.classList.toggle('is-collapsed', collapsed);
         });
         mobTitleBar.append(mobTitleLbl, spBtn.el);
-        const hdrBar = mk('div', { width: '354px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
-        const hTbl = mk('table', { width: '343px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const hdrBar = mk('div', { width: '284px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
+        const hTbl = mk('table', { width: '273px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const hRow = mk('tr');
         const thChk = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', verticalAlign: 'middle', boxSizing: 'border-box' });
         const allChk = makeChkBox('Добавить все карточки в PDF', false, (chk) => {
@@ -2439,7 +2048,7 @@
         });
         allChk.disabled = true;
         thChk.appendChild(allChk);
-        const thCard = mk('th', { width: '241px', background: '#25252e', color: ACCENT, padding: '5px 8px', textAlign: 'left', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Карточка' });
+        const thCard = mk('th', { width: '171px', background: '#25252e', color: ACCENT, padding: '5px 8px', textAlign: 'left', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Карточка' });
         const thQty = mk('th', { width: '34px', background: '#25252e', color: ACCENT, padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Шт.', title: 'Количество карточек (макс. 99)' });
         const thDel = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' });
         thDel.appendChild(makeTrashBtn('Удалить все сохранённые карточки', () => {
@@ -2448,35 +2057,13 @@
         hRow.append(thChk, thCard, thQty, thDel);
         hTbl.appendChild(mk('thead')).appendChild(hRow);
         hdrBar.appendChild(hTbl);
-        const yScroll = mk('div', { width: '354px', flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
-        const tbl = mk('table', { width: '343px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const yScroll = mk('div', { width: '284px', flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
+        const tbl = mk('table', { width: '273px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const tbody = mk('tbody');
         tbl.appendChild(tbody);
         yScroll.appendChild(tbl);
         selW.append(mobTitleBar, hdrBar, yScroll);
-        const rowChks = new Map();
-        const syncChecks = (items) => {
-            const q = getSearchQuery ? getSearchQuery() : '';
-            const visibleItems = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
-            if (!visibleItems.length) {
-                allChk.checked = false;
-                allChk.indeterminate = false;
-                allChk.disabled = true;
-                return;
-            }
-            allChk.disabled = false;
-            let inPdfCount = 0;
-            for (const en of visibleItems) {
-                const isIn = Boolean(en.inPdf);
-                if (isIn) inPdfCount++;
-                const cbEl = rowChks.get(en.id);
-                if (cbEl && cbEl.checked !== isIn) cbEl.checked = isIn;
-            }
-            allChk.checked = inPdfCount === visibleItems.length;
-            allChk.indeterminate = inPdfCount > 0 && inPdfCount < visibleItems.length;
-        };
         const render = (items) => {
-            rowChks.clear();
             const frag = document.createDocumentFragment();
             const q = getSearchQuery ? getSearchQuery() : '';
             const visibleItems = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
@@ -2496,11 +2083,9 @@
                 const tr = mk('tr', { background: bg });
                 const tdB = { padding: '4px 4px', borderBottom: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' };
                 const tdC = mk('td', { ...tdB, width: '34px' });
-                const rowCb = makeChkBox('Включить карточку в PDF', Boolean(en.inPdf), (chk) => {
+                tdC.appendChild(makeChkBox('Включить карточку в PDF', Boolean(en.inPdf), (chk) => {
                     if (onToggleCard) onToggleCard(en.id, chk);
-                });
-                rowChks.set(en.id, rowCb);
-                tdC.appendChild(rowCb);
+                }));
                 let baseTitle = String(en.title || '');
                 let sideChar = '';
                 if (baseTitle.endsWith(' (старт)')) {
@@ -2510,7 +2095,7 @@
                     baseTitle = baseTitle.slice(0, -8);
                     sideChar = 'R';
                 }
-                const tdName = mk('td', { width: '241px', padding: '4px 6px 4px 8px', borderBottom: '1px solid #333', borderRight: '1px solid #333', color: '#9e9eb3', fontWeight: '700', verticalAlign: 'middle', boxSizing: 'border-box', cursor: 'pointer' });
+                const tdName = mk('td', { width: '171px', padding: '4px 6px 4px 8px', borderBottom: '1px solid #333', borderRight: '1px solid #333', color: '#9e9eb3', fontWeight: '700', verticalAlign: 'middle', boxSizing: 'border-box', cursor: 'pointer' });
                 const cardWrap = mk('div', { display: 'flex', alignItems: 'center', gap: '5px', width: '100%' });
                 const nameSpan = mk('span', { flex: '1', minWidth: '0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'left' }, { textContent: baseTitle });
                 cardWrap.appendChild(nameSpan);
@@ -2522,8 +2107,7 @@
                 const s = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
                 s.appendChild(en.orient === 'v' ? svgEl('rect', { x: '6', y: '3', width: '12', height: '18', rx: '2' }) : svgEl('rect', { x: '3', y: '6', width: '18', height: '12', rx: '2' }));
                 orWrap.appendChild(s);
-                const boxRef = (en.item && en.item.cardRef && en.item.cardRef.box) || (en.savedCardRef && en.savedCardRef.box) || null;
-                cardWrap.append(orWrap, makePctBadge(en.pct || 100, boxRef, en.orient || 'h'));
+                cardWrap.append(orWrap, makePctBadge(en.pct || 100));
                 tdName.appendChild(cardWrap);
                 let hoverActive = false;
                 const getOrRenderSprite = async () => {
@@ -2589,7 +2173,7 @@
             });
             tbody.replaceChildren(frag);
         };
-        return { el: selW, render, syncChecks };
+        return { el: selW, render };
     }
     function buildMainView(pd, uiState, activeShop, getSearchQuery) {
         const rows = pd.rows, meta = analyzeMeta(pd);
@@ -2620,7 +2204,7 @@
                     orient,
                     vPct: prev ? prev.vPct : 100,
                     hPct: prev ? prev.hPct : 100,
-                    cb: null, orBtn: null, pctInp: null, pctCtrl: null, plusBtn: null
+                    cb: null, orBtn: null, pctInp: null, plusBtn: null
                 };
                 if (uiState) uiState.slots.set(k, sObj);
                 return sObj;
@@ -2628,7 +2212,7 @@
             return { s: makeSlotState(p.start, 'start'), f: makeSlotState(p.finish, 'finish') };
         });
         const allCbs = Array.of();
-        let hdrCb = null, hdrPlusBtn = null, selBox = null, hdrOrBtn = null, hdrPctCtrl = null;
+        let hdrCb = null, hdrPlusBtn = null, selBox = null, hdrOrBtn = null;
         const syncH = () => {
             const enList = allCbs.filter((c) => !c.disabled);
             if (!hdrCb) return;
@@ -2658,7 +2242,6 @@
             if (!slotObj) return;
             const hasOrient = hasOrientCard(slotObj, slotSt.orient);
             if (slotSt.orBtn) slotSt.orBtn.setMode(slotSt.orient, hasOrient);
-            if (slotSt.pctCtrl && slotSt.pctCtrl.refresh) slotSt.pctCtrl.refresh();
             if (slotSt.cb) {
                 slotSt.cb.disabled = !hasOrient;
                 if (!hasOrient && slotSt.checked) {
@@ -2668,18 +2251,18 @@
             }
             if (slotSt.plusBtn) slotSt.plusBtn.setEnabled(hasOrient);
         };
-        const setInpVal = (ctrl, v) => {
-            if (!ctrl) return;
-            if (ctrl.setValue) ctrl.setValue(v);
+        const setInpVal = (inp, v) => {
+            if (!inp) return;
+            inp.value = String(v);
+            inp.style.width = `${Math.max(1, String(v).length)}ch`;
         };
         let prevTimer = null;
-        let previewSeq = 0;
         if (!uiState.previewDom) {
             const pBox = mk('div', { position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-prev-box' });
             const tBar = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '5px 10px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0', fontFamily: 'monospace', fontSize: '12px', color: '#e6e6e6' });
             const titleGroup = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '8px' });
             const titleLbl = mk('span', { color: ACCENT, fontWeight: '700', fontSize: '12px', userSelect: 'none' }, { textContent: 'Предпросмотр' });
-            const defaultMode = 'canvas';
+            const defaultMode = window.innerWidth <= 900 ? 'canvas' : 'iframe';
             const btnModeSwitch = mk('button', {
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                 height: '22px', padding: '0 8px', background: '#1e1e26', color: '#ccc',
@@ -2687,7 +2270,7 @@
                 fontFamily: 'monospace', fontSize: '11px', fontWeight: '700'
             }, {
                 type: 'button',
-                textContent: 'Canvas',
+                textContent: defaultMode === 'iframe' ? 'PDF' : 'Canvas',
                 title: 'Переключить режим предпросмотра (PDF / Canvas). Сбрасывает галочки в карточках.'
             });
             btnModeSwitch.onmouseenter = () => { btnModeSwitch.style.borderColor = ACCENT; btnModeSwitch.style.color = ACCENT; };
@@ -2728,36 +2311,27 @@
             ), async () => {
                 if ((!state.lastBlob || !state.url || state.dirty) && state.ensurePdf) await state.ensurePdf();
                 if (!state.lastBlob || !state.url) return;
-                if (state.mode === 'iframe') {
-                    const oldFrame = document.getElementById('qr-pdf-print-frame');
-                    if (oldFrame) oldFrame.remove();
-                    const pFrame = mk('iframe', {
-                        position: 'fixed', left: '-9999px', top: '0',
-                        width: '794px', height: '1123px', border: '0',
-                        opacity: '0', pointerEvents: 'none'
-                    }, { id: 'qr-pdf-print-frame', src: state.url });
-                    const cleanupPdfFrame = () => {
-                        window.removeEventListener('afterprint', cleanupPdfFrame);
-                        setTimeout(() => { if (pFrame.parentNode) pFrame.remove(); }, 500);
-                    };
+                if (window.innerWidth > 900) {
+                    const pFrame = mk('iframe', { position: 'fixed', width: '0', height: '0', border: '0', opacity: '0', pointerEvents: 'none' }, { src: state.url });
                     pFrame.onload = () => {
-                        setTimeout(() => {
-                            window.addEventListener('afterprint', cleanupPdfFrame);
-                            try {
-                                pFrame.contentWindow.focus();
-                                pFrame.contentWindow.print();
-                            } catch (err) {
-                                cleanupPdfFrame();
-                                const win = window.open(state.url, '_blank');
-                                if (win) win.focus();
-                            }
-                        }, 200);
+                        try {
+                            pFrame.contentWindow.focus();
+                            pFrame.contentWindow.print();
+                        } catch (err) {
+                            const win = window.open(state.url, '_blank');
+                            if (win) win.focus();
+                        }
+                        setTimeout(() => pFrame.remove(), 60000);
                     };
                     document.body.appendChild(pFrame);
                     return;
                 }
+                if (!window.pdfjsLib) {
+                    const win = window.open(state.url, '_blank');
+                    if (win) win.focus();
+                    return;
+                }
                 if (prevLoader) prevLoader.style.display = 'flex';
-                let useNativePdfShare = false;
                 try {
                     let printHost = document.getElementById('qr-print-host');
                     if (!printHost) {
@@ -2765,44 +2339,21 @@
                         document.body.appendChild(printHost);
                     }
                     printHost.textContent = '';
-                    if (state.renderPrintSheets) {
-                        const res = await state.renderPrintSheets(printHost);
-                        if (res === 'USE_NATIVE_PDF') useNativePdfShare = true;
+                    window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
+                    const buf = await state.lastBlob.arrayBuffer();
+                    const pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
+                    for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
+                        const page = await pdfDoc.getPage(pNum);
+                        const vp = page.getViewport({ scale: 2.5 });
+                        const cv = document.createElement('canvas');
+                        cv.width = Math.round(vp.width);
+                        cv.height = Math.round(vp.height);
+                        await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+                        printHost.appendChild(cv);
                     }
                 } finally {
                     if (prevLoader) prevLoader.style.display = 'none';
                 }
-                if (useNativePdfShare) {
-                    const pdfFileName = state.shop ? `shop_${state.shop}_cards.pdf` : 'qr_cards.pdf';
-                    const pdfFile = new File([state.lastBlob], pdfFileName, { type: 'application/pdf' });
-                    if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-                        try {
-                            await navigator.share({ files: [pdfFile], title: pdfFileName });
-                            return;
-                        } catch (e) {
-                            if (e && e.name === 'AbortError') return;
-                        }
-                    }
-                    const win = window.open(state.url, '_blank');
-                    if (win) win.focus();
-                    return;
-                }
-                const cleanupPrintHost = () => {
-                    const h = document.getElementById('qr-print-host');
-                    if (h) {
-                        h.querySelectorAll('canvas').forEach((c) => {
-                            c.width = 0;
-                            c.height = 0;
-                        });
-                        if (Array.isArray(h._blobUrls)) {
-                            for (const u of h._blobUrls) URL.revokeObjectURL(u);
-                            h._blobUrls = null;
-                        }
-                        h.textContent = '';
-                    }
-                    window.removeEventListener('afterprint', cleanupPrintHost);
-                };
-                window.addEventListener('afterprint', cleanupPrintHost);
                 window.print();
             });
             const btnSave = mkToolBtn('Сохранить PDF', Array.of(svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }), svgEl('polyline', { points: '7 10 12 15 17 10' }), svgEl('line', { x1: '12', y1: '15', x2: '12', y2: '3' })), async () => {
@@ -2946,7 +2497,7 @@
                 if (!byFileAndPage.has(grpKey)) byFileAndPage.set(grpKey, { fileName: c.sourceFile, pageNum, cards: Array.of() });
                 byFileAndPage.get(grpKey).cards.push(c);
             }
-            const renderScale = 2.2;
+            const renderScale = window.innerWidth <= 900 ? 1.65 : 2.2;
             for (const [grpKey, grp] of byFileAndPage.entries()) {
                 if (seq !== null && seq !== mobileRenderSeq) return;
                 let pageEntry = renderedSourcePageCache.get(grpKey);
@@ -2961,28 +2512,25 @@
                     pageCv.height = Math.round(vp.height);
                     await page.render({ canvasContext: pageCv.getContext('2d'), viewport: vp }).promise;
                     if (seq !== null && seq !== mobileRenderSeq) return;
-                    if (renderedSourcePageCache.size >= 6) {
-                        const oldestKey = renderedSourcePageCache.keys().next().value;
-                        renderedSourcePageCache.delete(oldestKey);
-                    }
-                    pageEntry = { pageCv, vp };
+                    pageEntry = { pageCv, viewBox: page.view };
                     renderedSourcePageCache.set(grpKey, pageEntry);
                 }
-                const { pageCv, vp } = pageEntry;
+                const { pageCv } = pageEntry;
                 for (const c of grp.cards) {
                     const ref = c.item.cardRef;
                     const box = ref.box;
+                    const pageH = ref.pageH || (pageCv.height / renderScale);
                     const oW = Math.max(1, box.x2 - box.x1);
                     const oH = Math.max(1, box.y2 - box.y1);
-                    const [vx1, vy1] = vp.convertToViewportPoint(box.x1, box.y2);
-                    const [vx2, vy2] = vp.convertToViewportPoint(box.x2, box.y1);
-                    const sx = Math.max(0, Math.min(vx1, vx2));
-                    const sy = Math.max(0, Math.min(vy1, vy2));
-                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.abs(vx2 - vx1)));
-                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.abs(vy2 - vy1)));
-                    const sc = getCardScale(ref, c.pct);
+                    const sx = Math.max(0, Math.round(box.x1 * renderScale));
+                    const sy = Math.max(0, Math.round((pageH - box.y2) * renderScale));
+                    const sw = Math.max(1, Math.min(pageCv.width - sx, Math.round(oW * renderScale)));
+                    const sh = Math.max(1, Math.min(pageCv.height - sy, Math.round(oH * renderScale)));
+                    const sc = (c.pct || 100) / 100;
                     const outW = Math.max(1, Math.round(oW * sc * renderScale));
                     const outH = Math.max(1, Math.round(oH * sc * renderScale));
+                    const drawW = Math.min(outW, Math.round(sw * sc));
+                    const drawH = Math.min(outH, Math.round(sh * sc));
                     const sprite = document.createElement('canvas');
                     sprite.width = outW;
                     sprite.height = outH;
@@ -2991,7 +2539,7 @@
                     const sCtx = sprite.getContext('2d');
                     sCtx.fillStyle = '#fff';
                     sCtx.fillRect(0, 0, outW, outH);
-                    sCtx.drawImage(pageCv, sx, sy, sw, sh, 0, 0, outW, outH);
+                    sCtx.drawImage(pageCv, sx, sy, sw, sh, 0, 0, drawW, drawH);
                     const key = getCardSpriteKey(c);
                     cardSpriteCache.set(key, sprite);
                     c.previewCanvas = sprite;
@@ -3017,26 +2565,20 @@
                 const ref = en.item.cardRef;
                 const oW = Math.max(1, ref.box.x2 - ref.box.x1);
                 const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-                const sc = getCardScale(ref, en.pct);
-                const sW = Number((oW * sc).toFixed(2));
-                const sH = Number((oH * sc).toFixed(2));
+                const sc = (en.pct || 100) / 100;
+                const sW = oW * sc, sH = oH * sc;
                 if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
-                    cx = mL;
-                    cTop = Number((cTop + rMax).toFixed(2));
-                    rMax = 0;
+                    cx = mL; cTop += rMax; rMax = 0;
                 }
                 if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
-                    pages.push(Array.of());
-                    cx = mL;
-                    cTop = mT;
-                    rMax = 0;
+                    pages.push(Array.of()); cx = mL; cTop = mT; rMax = 0;
                 }
                 pages.at(-1).push({ en, tX: cx, tY: cTop, sW, sH });
-                cx = Number((cx + sW).toFixed(2));
+                cx += sW;
                 rMax = Math.max(rMax, sH);
             }
             const isMobile = window.innerWidth <= 900;
-            const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 2.25 : 2.5);
+            const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75);
             const rawW = (container.clientWidth || (isMobile ? 320 : 520)) - 24;
             const targetW = Math.max(240, rawW);
             const estH = Math.round(targetW * (pH / pW));
@@ -3106,20 +2648,6 @@
             };
             updateActivePageLabel();
             const renderedPages = new Set();
-            const evictFarPages = (centerIdx) => {
-                if (!isMobile || renderedPages.size <= 8) return;
-                for (const rIdx of Array.from(renderedPages)) {
-                    if (Math.abs(rIdx - centerIdx) > 5) {
-                        renderedPages.delete(rIdx);
-                        const farCv = canvases[rIdx];
-                        if (farCv) {
-                            farCv.width = 1;
-                            farCv.height = 1;
-                            delete farCv.dataset.hasFrame;
-                        }
-                    }
-                }
-            };
             const drawSheetsBatch = async (indices) => {
                 const toRender = indices.filter((idx) => idx >= 0 && idx < pages.length && !renderedPages.has(idx));
                 if (!toRender.length) return;
@@ -3131,18 +2659,15 @@
                 }
                 await prepareCardSprites(Array.from(neededMap.values()), seq);
                 if (seq !== mobileRenderSeq) return;
-                for (let k = 0; k < toRender.length; k++) {
-                    const idx = toRender[k];
-                    if (seq !== mobileRenderSeq) return;
+                for (const idx of toRender) {
                     if (renderedPages.has(idx)) continue;
                     renderedPages.add(idx);
                     const cv = canvases[idx];
                     const pItems = pages[idx];
-                    cv.style.width = `${Math.round(targetW)}px`;
-                    cv.style.height = `${estH}px`;
-                    cv.width = Math.round(pW * scale * dpr);
-                    cv.height = Math.round(pH * scale * dpr);
-                    const ctx = cv.getContext('2d');
+                    const offCv = document.createElement('canvas');
+                    offCv.width = Math.round(pW * scale * dpr);
+                    offCv.height = Math.round(pH * scale * dpr);
+                    const ctx = offCv.getContext('2d');
                     ctx.scale(scale * dpr, scale * dpr);
                     ctx.fillStyle = '#fff';
                     ctx.fillRect(0, 0, pW, pH);
@@ -3155,11 +2680,12 @@
                         ctx.lineWidth = 0.75;
                         ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                     }
+                    cv.style.width = `${Math.round(targetW)}px`;
+                    cv.style.height = `${estH}px`;
+                    cv.width = offCv.width;
+                    cv.height = offCv.height;
+                    cv.getContext('2d').drawImage(offCv, 0, 0);
                     cv.dataset.hasFrame = '1';
-                    evictFarPages(idx);
-                    if (k + 1 < toRender.length) {
-                        await new Promise((r) => requestAnimationFrame(r));
-                    }
                 }
             };
             const viewTop = wrap.scrollTop;
@@ -3168,7 +2694,7 @@
                 .filter((cv) => {
                     const top = cv.offsetTop;
                     const bot = top + (cv.offsetHeight || estH);
-                    return bot >= viewTop - 160 && top <= viewBottom + 160;
+                    return bot >= viewTop - 200 && top <= viewBottom + 200;
                 })
                 .map((cv) => parseInt(cv.dataset.pageIdx, 10));
             const initialIndices = visibleIndices.length ? visibleIndices : (canvases.length ? [0] : Array.of());
@@ -3185,7 +2711,7 @@
                     }
                 }
                 if (incoming.length) drawSheetsBatch(incoming);
-            }, { root: wrap, rootMargin: '180px 0px' });
+            }, { root: wrap, rootMargin: '400px 0px' });
             for (const cv of canvases) {
                 prevObserver.observe(cv);
             }
@@ -3201,16 +2727,29 @@
             mountEmptyPreview();
             refreshSavedCardsUi(false);
         };
-        const renderIframePreview = (nextUrl, container, loaderEl) => {
+        const renderIframePreview = (nextUrl, pagesCount, container, loaderEl) => {
             container.textContent = '';
+            const shell = mk('div', {
+                width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
+                background: '#18181f', overflow: 'hidden'
+            }, { className: 'qr-prev-shell' });
+            const stickyBar = mk('div', {
+                fontSize: '11px', color: '#9e9eb3', fontFamily: 'monospace',
+                textAlign: 'center', padding: '5px 8px', background: '#18181f',
+                borderBottom: '1px solid #2b2b34', flexShrink: '0', userSelect: 'none'
+            }, {
+                className: 'qr-prev-sticky-lbl',
+                textContent: `Лист 1 из ${pagesCount}`
+            });
             const frame = mk('iframe', {
-                width: '100%', height: '100%', border: 'none',
+                width: '100%', flex: '1', minHeight: '0', border: 'none',
                 background: '#1e1e24', display: 'block'
             }, { src: `${nextUrl}#toolbar=0&navpanes=0&scrollbar=1&view=Fit` });
             frame.onload = () => {
                 if (loaderEl) loaderEl.style.display = 'none';
             };
-            container.appendChild(frame);
+            shell.append(stickyBar, frame);
+            container.appendChild(shell);
             if (loaderEl) loaderEl.style.display = 'none';
         };
         const matchesSearch = (label) => {
@@ -3236,130 +2775,8 @@
             if (!activeForPdf.length) return null;
             return await buildPdfBlobForActive(activeForPdf);
         };
-        prevState.renderPrintSheets = async (printHost) => {
-            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
-            if (!activeForPdf.length) return false;
-            const valid = Array.of();
-            for (const c of activeForPdf) {
-                await resolveCardRefForSprite(c);
-                if (!c || !c.item || !c.item.cardRef) continue;
-                const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
-                for (let k = 0; k < qty; k++) valid.push(c);
-            }
-            if (!valid.length) return false;
-            const uniqueList = Array.from(new Map(valid.map((c) => [getCardSpriteKey(c), c])).values());
-            await prepareCardSprites(uniqueList, null);
-            renderedSourcePageCache.clear();
-            const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
-            const pages = Array.of(Array.of());
-            let cx = mL, cTop = mT, rMax = 0;
-            for (const en of valid) {
-                const ref = en.item.cardRef;
-                const oW = Math.max(1, ref.box.x2 - ref.box.x1);
-                const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-                const sc = getCardScale(ref, en.pct);
-                const sW = Number((oW * sc).toFixed(2));
-                const sH = Number((oH * sc).toFixed(2));
-                if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
-                    cx = mL;
-                    cTop = Number((cTop + rMax).toFixed(2));
-                    rMax = 0;
-                }
-                if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
-                    pages.push(Array.of());
-                    cx = mL;
-                    cTop = mT;
-                    rMax = 0;
-                }
-                pages.at(-1).push({ en, tX: cx, tY: cTop, sW, sH });
-                cx = Number((cx + sW).toFixed(2));
-                rMax = Math.max(rMax, sH);
-            }
-            const isMobile = window.innerWidth <= 900;
-            const printScale = isMobile ? 2.0 : 2.5;
-            const frag = document.createDocumentFragment();
-            if (isMobile) {
-                if (pages.length > 25) {
-                    return 'USE_NATIVE_PDF';
-                }
-                for (const doc of sourcePdfDocCache.values()) {
-                    try { doc.cleanup(); } catch (e) {}
-                }
-                sourcePdfDocCache.clear();
-                const workCv = document.createElement('canvas');
-                workCv.width = Math.round(pW * printScale);
-                workCv.height = Math.round(pH * printScale);
-                const ctx = workCv.getContext('2d', { alpha: false });
-                for (let pIdx = 0; pIdx < pages.length; pIdx++) {
-                    const pItems = pages[pIdx];
-                    ctx.setTransform(1, 0, 0, 1, 0, 0);
-                    ctx.fillStyle = '#fff';
-                    ctx.fillRect(0, 0, workCv.width, workCv.height);
-                    ctx.scale(printScale, printScale);
-                    for (const it of pItems) {
-                        const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
-                        if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
-                        ctx.strokeStyle = '#000';
-                        ctx.lineWidth = 0.75;
-                        ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
-                    }
-                    const imgEl = document.createElement('img');
-                    imgEl.src = workCv.toDataURL('image/jpeg', 0.92);
-                    frag.appendChild(imgEl);
-                    if (pIdx % 4 === 3) {
-                        await new Promise((r) => setTimeout(r, 0));
-                    }
-                }
-                workCv.width = 0;
-                workCv.height = 0;
-                cardSpriteCache.clear();
-                for (const c of activeForPdf) c.previewCanvas = null;
-                printHost.replaceChildren(frag);
-                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-                return true;
-            }
-            const workCv = document.createElement('canvas');
-            workCv.width = Math.round(pW * printScale);
-            workCv.height = Math.round(pH * printScale);
-            const ctx = workCv.getContext('2d');
-            const blobUrls = Array.of();
-            const canvasToBlobUrl = (cv) => new Promise((res) => {
-                cv.toBlob((b) => {
-                    if (!b) { res(cv.toDataURL('image/png')); return; }
-                    const u = URL.createObjectURL(b);
-                    blobUrls.push(u);
-                    res(u);
-                }, 'image/png');
-            });
-            for (let pIdx = 0; pIdx < pages.length; pIdx++) {
-                const pItems = pages[pIdx];
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.fillStyle = '#fff';
-                ctx.fillRect(0, 0, workCv.width, workCv.height);
-                ctx.scale(printScale, printScale);
-                for (const it of pItems) {
-                    const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
-                    if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
-                    ctx.strokeStyle = '#000';
-                    ctx.lineWidth = 0.75;
-                    ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
-                }
-                const imgEl = document.createElement('img');
-                imgEl.src = await canvasToBlobUrl(workCv);
-                frag.appendChild(imgEl);
-                if (pIdx > 0 && pIdx % 4 === 0) {
-                    await new Promise((r) => setTimeout(r, 0));
-                }
-            }
-            workCv.width = 0;
-            workCv.height = 0;
-            printHost._blobUrls = blobUrls;
-            printHost.replaceChildren(frag);
-            return true;
-        };
         const updatePreview = async () => {
             if (prevTimer) clearTimeout(prevTimer);
-            const pSeq = ++previewSeq;
             const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
             if (!activeForPdf.length) {
                 if (uiState && uiState.currentPdfUrl) {
@@ -3371,39 +2788,40 @@
                 return;
             }
             setToolsEnabled(true);
-            prevState.dirty = true;
             if (window.innerWidth <= 900 && spoilers.preview) {
+                prevState.dirty = true;
                 return;
             }
+            prevState.dirty = false;
             if (prevLoader) prevLoader.style.display = 'flex';
             prevTimer = setTimeout(async () => {
-                if (pSeq !== previewSeq) return;
-                prevState.dirty = false;
                 const built = await buildPdfBlobForActive(activeForPdf);
-                if (pSeq !== previewSeq) return;
                 if (!built) {
                     mountEmptyPreview();
                     return;
                 }
                 const { blob, nextUrl } = built;
                 if (prevState.mode === 'iframe') {
-                    renderIframePreview(nextUrl, prevBody, prevLoader);
+                    let totalPages = 1;
+                    try {
+                        const buf = await blob.arrayBuffer();
+                        const txt = new TextDecoder('latin1').decode(new Uint8Array(buf));
+                        const mCount = txt.match(/\/Type\s*\/Pages\b[^>]*\/Count\s+(\d+)/);
+                        if (mCount) totalPages = parseInt(mCount[1], 10) || 1;
+                    } catch (e) {}
+                    renderIframePreview(nextUrl, totalPages, prevBody, prevLoader);
                 } else {
                     await renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
                 }
-            }, 120);
+            }, 15);
         };
         prevState.onSpoilerToggle = () => {
             if (prevState.dirty) updatePreview();
         };
-        const refreshSavedCardsUi = (shouldUpdatePdf = false, skipDomRebuild = false) => {
+        const refreshSavedCardsUi = (shouldUpdatePdf = false) => {
             if (!uiState) return;
-            if (skipDomRebuild) {
-                if (selBox && selBox.syncChecks) selBox.syncChecks(uiState.savedCards);
-            } else {
-                uiState.savedCards.sort(cmpSavedCards);
-                if (selBox) selBox.render(uiState.savedCards);
-            }
+            uiState.savedCards.sort(cmpSavedCards);
+            if (selBox) selBox.render(uiState.savedCards);
             if (shouldUpdatePdf) updatePreview();
         };
         const addSlotCardsToSaved = (slotsList, ignoreCheck = false) => {
@@ -3480,21 +2898,18 @@
             rows.forEach((p, i) => {
                 const pr = meta.parsedRows.at(i), rSt = st.at(i);
                 if (flt.equips.size && !flt.equips.has(pr.equip)) return;
-                if (flt.hasNumFilter && (!pr.num1 || !flt.nums.has(pr.num1))) return;
-                if (flt.hasNum2Filter && (!pr.num2 || !flt.nums2.has(pr.num2))) return;
+                if (flt.hasNumFilter && (!pr.num || !flt.nums.has(pr.num))) return;
                 if (flt.colors.size && (!pr.color || !flt.colors.has(pr.color))) return;
                 const applySlot = (slotObj, slotSt, sideKey) => {
                     if (!slotObj) return;
                     if (flt.sides.size && (!slotObj.hasSide || !flt.sides.has(sideKey))) return;
-                    const hasOrientFilter = flt.orientMode && flt.orientMode !== 'none';
-                    const targetOrient = hasOrientFilter ? flt.orientMode : slotSt.orient;
+                    const targetOrient = flt.orientMode || 'both';
                     if (!hasOrientCard(slotObj, targetOrient)) return;
-                    if (hasOrientFilter) slotSt.orient = targetOrient;
-                    if (flt.pctVal !== null && flt.pctVal !== undefined) {
-                        slotSt.vPct = flt.pctVal;
-                        slotSt.hPct = flt.pctVal;
-                        setInpVal(slotSt.pctInp, flt.pctVal);
-                    }
+                    slotSt.orient = targetOrient;
+                    const targetPct = flt.pctVal || 100;
+                    slotSt.vPct = targetPct;
+                    slotSt.hPct = targetPct;
+                    setInpVal(slotSt.pctInp, targetPct);
                     slotSt.checked = true;
                     if (slotSt.cb) { slotSt.cb.disabled = false; slotSt.cb.checked = true; }
                 };
@@ -3510,24 +2925,9 @@
                 f: hasOrientCard(p.finish, rSt.f.orient)
             };
         };
-        const onClear = () => {
-            if (hdrPctCtrl) hdrPctCtrl.setValue(100);
-            rows.forEach((p, i) => {
-                for (const [slot, sSt] of Array.of([p.start, st.at(i).s], [p.finish, st.at(i).f])) {
-                    if (!slot) continue;
-                    sSt.orient = 'h';
-                    sSt.vPct = 100;
-                    sSt.hPct = 100;
-                    setInpVal(sSt.pctInp, 100);
-                    sSt.checked = false;
-                    if (sSt.cb) sSt.cb.checked = false;
-                }
-            });
-            updUi(true);
-        };
-        const fltBox = mk('div', { position: 'absolute', left: '0', top: '0', width: '749px', height: '212px', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-flt-box' });
+        const fltBox = mk('div', { position: 'absolute', left: '0', top: '0', width: '609px', height: '212px', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-flt-box' });
         if (spoilers.filters) fltBox.classList.add('is-collapsed');
-        fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null, spoilers, onClear);
+        fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null, spoilers);
         fltBox.appendChild(fltCtrl.el);
         selBox = createSelectedBox(
             (cardId, checked) => {
@@ -3548,7 +2948,7 @@
                         changed = true;
                     }
                 }
-                refreshSavedCardsUi(changed, true);
+                refreshSavedCardsUi(changed);
             },
             (cardId) => {
                 if (!uiState) return;
@@ -3573,7 +2973,7 @@
                 if (!target) return;
                 target.count = newQty;
                 saveShopCards(activeShop, uiState.savedCards);
-                refreshSavedCardsUi(Boolean(target.inPdf), true);
+                refreshSavedCardsUi(Boolean(target.inPdf));
             },
             getSearchQuery,
             spoilers,
@@ -3582,7 +2982,7 @@
                 return cardEntry.previewCanvas || cardSpriteCache.get(getCardSpriteKey(cardEntry)) || null;
             }
         );
-        const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '381px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
+        const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '311px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
         if (spoilers.main) outerBox.classList.add('is-collapsed');
         const mobMainBar = mk('div', {
             display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
@@ -3595,12 +2995,12 @@
         });
         mobMainBar.append(mobMainLbl, mainSpBtn.el);
         const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' }, { className: 'qr-main-xscroll' });
-        const hdrBar = mk('div', { width: '379px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
-        const hTbl = mk('table', { width: '368px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const hdrBar = mk('div', { width: '309px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
+        const hTbl = mk('table', { width: '298px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const cols = Array.of(
             { l: 'Ячейка', w: '96px' }, { l: '', w: '18px', side: 1, title: 'Сторона' },
             { cp: 1, w: '38px' },
-            { or: 1, w: '34px' }, { pct: 1, w: '114px', title: 'Размер' },
+            { or: 1, w: '34px' }, { pct: 1, w: '44px', title: 'Размер' },
             { chk: 1, w: '34px' }, { plus: 1, w: '34px' }
         );
         const hRow = mk('tr');
@@ -3654,7 +3054,7 @@
                     return out.filter(Boolean).join('\n');
                 }));
             } else if (c.pct) {
-                hdrPctCtrl = makePctInput(100, 'Размер: задать (50–100%) для всех строк', (v) => {
+                th.appendChild(makePctInput(100, 'Размер: задать (50–100%) для всех строк', (v) => {
                     rows.forEach((p, i) => {
                         for (const [slot, sSt] of Array.of([p.start, st.at(i).s], [p.finish, st.at(i).f])) {
                             if (slot) {
@@ -3665,15 +3065,14 @@
                         }
                     });
                     updUi();
-                }, () => ({ baseMm: BASE_CARD_MM }));
-                th.appendChild(hdrPctCtrl.el);
+                }).el);
             } else th.textContent = c.l;
             hRow.appendChild(th);
         });
         hTbl.appendChild(mk('thead')).appendChild(hRow);
         hdrBar.appendChild(hTbl);
-        const yScroll = mk('div', { width: '379px', flex: '1', minHeight: '0', overflowY: rows.length ? 'auto' : 'hidden', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
-        const tbl = mk('table', { width: '368px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        const yScroll = mk('div', { width: '309px', flex: '1', minHeight: '0', overflowY: rows.length ? 'auto' : 'hidden', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
+        const tbl = mk('table', { width: '298px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const tbody = mk('tbody');
         const fillSlotCells = (tr, p, slotObj, slotSt, title, sideTag, isBottomRow) => {
             const bBot = isBottomRow ? '1px solid #333' : '1px solid #22222b';
@@ -3686,7 +3085,7 @@
             const tdB = { padding: '4px 4px', borderBottom: bBot, borderRight: '1px solid #333', textAlign: 'center', boxSizing: 'border-box' };
             const tdI = mk('td', { ...tdB, width: '38px' });
             const tdOr = mk('td', { ...tdB, width: '34px' });
-            const tdPct = mk('td', { ...tdB, width: '114px' }), tdChk = mk('td', { ...tdB, width: '34px' });
+            const tdPct = mk('td', { ...tdB, width: '44px' }), tdChk = mk('td', { ...tdB, width: '34px' });
             const tdPlus = mk('td', { ...tdB, width: '34px', borderRight: '1px solid #333' });
             if (slotObj) {
                 const preview = slotObj.v || slotObj.h;
@@ -3699,18 +3098,12 @@
                 });
                 slotSt.orBtn = orBtn;
                 tdOr.appendChild(orBtn.el);
-                const fixedOrient = slotObj.h ? 'h' : 'v';
-                const fixedCardObj = slotObj[fixedOrient];
-                const fixedBox = fixedCardObj && fixedCardObj.cardRef ? fixedCardObj.cardRef.box : null;
-                const fixedBaseMm = getBaseAxisMm(fixedBox, fixedOrient);
-                const getSlotAxisInfo = () => ({ baseMm: fixedBaseMm, orient: fixedOrient });
                 const pctCtrl = makePctInput(slotSt.vPct, 'Размер карточки (50–100%)', (v) => {
                     slotSt.vPct = v;
                     slotSt.hPct = v;
                     updUi();
-                }, getSlotAxisInfo);
-                slotSt.pctInp = pctCtrl;
-                slotSt.pctCtrl = pctCtrl;
+                });
+                slotSt.pctInp = pctCtrl.input;
                 tdPct.appendChild(pctCtrl.el);
                 const cb = makeChkBox('Выбрать карточку', slotSt.checked, (chk) => { slotSt.checked = chk; updUi(); });
                 slotSt.cb = cb;
@@ -3892,14 +3285,14 @@
                     display: block !important;
                     width: 100% !important;
                 }
-                #qr-print-host img, #qr-print-host canvas {
+                #qr-print-host canvas {
                     display: block !important;
                     width: 210mm !important;
                     height: 297mm !important;
                     page-break-after: always !important;
                     break-after: page !important;
                 }
-                #qr-print-host img:last-child, #qr-print-host canvas:last-child {
+                #qr-print-host canvas:last-child {
                     page-break-after: auto !important;
                     break-after: auto !important;
                 }
@@ -3978,8 +3371,7 @@
                 }
                 .qr-flt-table tbody {
                     display: flex !important;
-                    flex-direction: row !important;
-                    flex-wrap: wrap !important;
+                    flex-direction: column !important;
                     width: 100% !important;
                 }
                 .qr-flt-table tbody tr {
@@ -3987,21 +3379,14 @@
                 }
                 .qr-flt-table td {
                     display: block !important;
+                    width: 100% !important;
                     height: auto !important;
                     min-height: 42px !important;
                     border-right: none !important;
                     border-bottom: 1px solid #2b2b34 !important;
-                    box-sizing: border-box !important;
                 }
-                .qr-flt-table td.qr-flt-c-full {
-                    width: 100% !important;
-                }
-                .qr-flt-table td.qr-flt-c-half {
-                    width: 50% !important;
-                }
-                .qr-flt-table td.qr-flt-c-half-l {
-                    border-right: 1px solid #333 !important;
-                }
+                .qr-flt-table td:nth-child(1) { order: 1 !important; }
+                .qr-flt-table td:nth-child(2) { order: 2 !important; }
                 .qr-outer-box {
                     height: 360px !important;
                 }
@@ -4137,7 +3522,7 @@
         shopUiState.searchQuery = '';
         const getSearchQuery = () => shopUiState.searchQuery || '';
         const workspace = mk('div', { position: 'relative', flex: '1', minHeight: '0', display: 'flex', gap: '12px', overflow: 'hidden' }, { className: 'qr-workspace' });
-        const leftHost = mk('div', { width: '749px', flexShrink: '0', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-left-host' });
+        const leftHost = mk('div', { width: '609px', flexShrink: '0', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-left-host' });
         const rightHost = mk('div', { flex: '1', minWidth: '280px', display: 'flex', flexDirection: 'column', minHeight: '0' }, { className: 'qr-right-host' });
         const loaderOv = mk('div', {
             display: 'none', position: 'absolute', inset: '0', background: 'rgba(18, 18, 22, 0.82)',
@@ -4201,25 +3586,10 @@
             } catch (e) {}
             shopMenuOpen = false;
             shopMenu.style.display = 'none';
-            const preNames = await getAllAvailablePdfNames();
-            const preFiles = shopId ? preNames.filter((n) => getShopId(n) === shopId) : Array.of();
-            let hasUncached = false;
-            for (const fn of preFiles) {
-                if (!parsedCache.has(fn) && !(await getParsedDb(fn))) {
-                    hasUncached = true;
-                    break;
-                }
-            }
-            loaderTxt.textContent = hasUncached
-                ? 'Загрузка и распознавание QR-кодов...'
-                : 'Загрузка данных магазина...';
             loaderOv.style.display = 'flex';
             statusLbl.textContent = `Загрузка магазина ${shopId}...`;
             await new Promise((r) => setTimeout(r, 30));
             try {
-                pageCache.clear();
-                fileVectorsCache.clear();
-                cardSpriteCache.clear();
                 if (shopUiState.currentPdfUrl) {
                     URL.revokeObjectURL(shopUiState.currentPdfUrl);
                     shopUiState.currentPdfUrl = null;
@@ -4359,25 +3729,8 @@
                 }
             } catch (e) {}
         });
-        const calibBtn = mk('button', {
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            width: '28px', height: '26px', padding: '0', background: '#25252e', color: '#e6e6e6',
-            border: '1px solid #444', borderRadius: '5px', cursor: 'pointer', flexShrink: '0'
-        }, { type: 'button', title: 'Калибровка масштаба экрана по линейке (1:1 мм)' });
-        const calibSvg = svgEl('svg', { width: '15', height: '15', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-        calibSvg.append(
-            svgEl('rect', { x: '2', y: '7', width: '20', height: '10', rx: '2' }),
-            svgEl('line', { x1: '6', y1: '7', x2: '6', y2: '12' }),
-            svgEl('line', { x1: '10', y1: '7', x2: '10', y2: '10' }),
-            svgEl('line', { x1: '14', y1: '7', x2: '14', y2: '12' }),
-            svgEl('line', { x1: '18', y1: '7', x2: '18', y2: '10' })
-        );
-        calibBtn.appendChild(calibSvg);
-        calibBtn.onmouseenter = () => { calibBtn.style.borderColor = ACCENT; calibBtn.style.color = ACCENT; };
-        calibBtn.onmouseleave = () => { calibBtn.style.borderColor = '#444'; calibBtn.style.color = '#e6e6e6'; };
-        calibBtn.onclick = () => openRulerCalibrationModal();
         const statusLbl = mk('div', { marginLeft: 'auto', fontSize: '11px', fontFamily: 'monospace', color: '#9e9eb3', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, { className: 'qr-status-lbl', textContent: '' });
-        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, calibBtn, statusLbl);
+        topBar.append(shopWrap, pdfWrap, addPdfBtn, csvBtn, statusLbl);
         outerFrame.append(topBar, workspace);
         document.body.appendChild(outerFrame);
         const savedKeys = await getPdfNames();
