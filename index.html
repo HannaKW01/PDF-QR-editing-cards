@@ -3287,14 +3287,16 @@
             }
             const printScale = 2.5;
             const frag = document.createDocumentFragment();
-            for (const pItems of pages) {
-                const cv = document.createElement('canvas');
-                cv.width = Math.round(pW * printScale);
-                cv.height = Math.round(pH * printScale);
-                const ctx = cv.getContext('2d');
-                ctx.scale(printScale, printScale);
+            const workCv = document.createElement('canvas');
+            workCv.width = Math.round(pW * printScale);
+            workCv.height = Math.round(pH * printScale);
+            const ctx = workCv.getContext('2d', { alpha: false });
+            for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const pItems = pages[pIdx];
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
                 ctx.fillStyle = '#fff';
-                ctx.fillRect(0, 0, pW, pH);
+                ctx.fillRect(0, 0, workCv.width, workCv.height);
+                ctx.scale(printScale, printScale);
                 for (const it of pItems) {
                     const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
                     if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
@@ -3302,8 +3304,18 @@
                     ctx.lineWidth = 0.75;
                     ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
                 }
-                frag.appendChild(cv);
+                const imgEl = document.createElement('img');
+                imgEl.src = workCv.toDataURL('image/png');
+                try {
+                    if (imgEl.decode) await imgEl.decode();
+                } catch (e) {}
+                frag.appendChild(imgEl);
+                if (pIdx > 0 && pIdx % 5 === 0) {
+                    await new Promise((r) => setTimeout(r, 0));
+                }
             }
+            workCv.width = 0;
+            workCv.height = 0;
             printHost.replaceChildren(frag);
             return true;
         };
