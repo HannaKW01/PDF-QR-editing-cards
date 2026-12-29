@@ -2728,7 +2728,7 @@
             }, {
                 type: 'button',
                 textContent: 'Canvas',
-                title: 'Переключить режим предпросмотра (PDF / Canvas). Сбрасывает галочки в карточках.'
+                title: 'Переключить режим предпросмотра (PDF / Canvas)'
             });
             btnModeSwitch.onmouseenter = () => { btnModeSwitch.style.borderColor = ACCENT; btnModeSwitch.style.color = ACCENT; };
             btnModeSwitch.onmouseleave = () => { btnModeSwitch.style.borderColor = '#444'; btnModeSwitch.style.color = '#ccc'; };
@@ -2779,65 +2779,31 @@
                 if (window.innerWidth <= 900) return;
                 if ((!state.lastBlob || !state.url || state.dirty) && state.ensurePdf) await state.ensurePdf();
                 if (!state.lastBlob || !state.url) return;
-                if (state.mode === 'iframe') {
-                    const oldFrame = document.getElementById('qr-pdf-print-frame');
-                    if (oldFrame) oldFrame.remove();
-                    const pFrame = mk('iframe', {
-                        position: 'fixed', left: '-9999px', top: '0',
-                        width: '794px', height: '1123px', border: '0',
-                        opacity: '0', pointerEvents: 'none'
-                    }, { id: 'qr-pdf-print-frame', src: state.url });
-                    const cleanupPdfFrame = () => {
-                        window.removeEventListener('afterprint', cleanupPdfFrame);
-                        setTimeout(() => { if (pFrame.parentNode) pFrame.remove(); }, 500);
-                    };
-                    pFrame.onload = () => {
-                        setTimeout(() => {
-                            window.addEventListener('afterprint', cleanupPdfFrame);
-                            try {
-                                pFrame.contentWindow.focus();
-                                pFrame.contentWindow.print();
-                            } catch (err) {
-                                cleanupPdfFrame();
-                                const win = window.open(state.url, '_blank');
-                                if (win) win.focus();
-                            }
-                        }, 200);
-                    };
-                    document.body.appendChild(pFrame);
-                    return;
-                }
-                if (prevLoader) prevLoader.style.display = 'flex';
-                try {
-                    let printHost = document.getElementById('qr-print-host');
-                    if (!printHost) {
-                        printHost = mk('div', null, { id: 'qr-print-host' });
-                        document.body.appendChild(printHost);
-                    }
-                    printHost.textContent = '';
-                    if (state.renderPrintSheets) {
-                        await state.renderPrintSheets(printHost);
-                    }
-                } finally {
-                    if (prevLoader) prevLoader.style.display = 'none';
-                }
-                const cleanupPrintHost = () => {
-                    const h = document.getElementById('qr-print-host');
-                    if (h) {
-                        h.querySelectorAll('canvas').forEach((c) => {
-                            c.width = 0;
-                            c.height = 0;
-                        });
-                        if (Array.isArray(h._blobUrls)) {
-                            for (const u of h._blobUrls) URL.revokeObjectURL(u);
-                            h._blobUrls = null;
-                        }
-                        h.textContent = '';
-                    }
-                    window.removeEventListener('afterprint', cleanupPrintHost);
+                const oldFrame = document.getElementById('qr-pdf-print-frame');
+                if (oldFrame) oldFrame.remove();
+                const pFrame = mk('iframe', {
+                    position: 'fixed', left: '-9999px', top: '0',
+                    width: '794px', height: '1123px', border: '0',
+                    opacity: '0', pointerEvents: 'none'
+                }, { id: 'qr-pdf-print-frame', src: state.url });
+                const cleanupPdfFrame = () => {
+                    window.removeEventListener('afterprint', cleanupPdfFrame);
+                    setTimeout(() => { if (pFrame.parentNode) pFrame.remove(); }, 500);
                 };
-                window.addEventListener('afterprint', cleanupPrintHost);
-                window.print();
+                pFrame.onload = () => {
+                    setTimeout(() => {
+                        window.addEventListener('afterprint', cleanupPdfFrame);
+                        try {
+                            pFrame.contentWindow.focus();
+                            pFrame.contentWindow.print();
+                        } catch (err) {
+                            cleanupPdfFrame();
+                            const win = window.open(state.url, '_blank');
+                            if (win) win.focus();
+                        }
+                    }, 200);
+                };
+                document.body.appendChild(pFrame);
             });
             if (isMobileInit) btnPrint.style.display = 'none';
             const btnSave = mkToolBtn('Сохранить PDF', Array.of(
@@ -2999,7 +2965,7 @@
                 if (!byFileAndPage.has(grpKey)) byFileAndPage.set(grpKey, { fileName: c.sourceFile, pageNum, cards: Array.of() });
                 byFileAndPage.get(grpKey).cards.push(c);
             }
-            const renderScale = window.innerWidth <= 900 ? 2.2 : 3.5;
+            const renderScale = 2.2;
             for (const [grpKey, grp] of byFileAndPage.entries()) {
                 if (seq !== null && seq !== mobileRenderSeq) return;
                 let pageEntry = renderedSourcePageCache.get(grpKey);
@@ -3253,14 +3219,25 @@
         };
         prevState.onModeSwitch = () => {
             if (!uiState) return;
-            uiState.savedCards.forEach((c) => { c.inPdf = false; });
-            if (uiState.currentPdfUrl) {
-                URL.revokeObjectURL(uiState.currentPdfUrl);
-                uiState.currentPdfUrl = null;
+            const activeForPdf = uiState.savedCards.filter((c) => c.inPdf && matchesSearch(c.title));
+            if (!activeForPdf.length) {
+                mountEmptyPreview();
+                return;
             }
-            prevState.dirty = false;
-            mountEmptyPreview();
-            refreshSavedCardsUi(false);
+            if (prevState.url && !prevState.dirty) {
+                if (prevObserver) {
+                    prevObserver.disconnect();
+                    prevObserver = null;
+                }
+                if (prevState.mode === 'iframe') {
+                    renderIframePreview(prevState.url, prevBody, prevLoader);
+                } else {
+                    if (prevLoader) prevLoader.style.display = 'flex';
+                    renderFastCanvasPreview(activeForPdf, prevBody, prevLoader);
+                }
+            } else {
+                updatePreview();
+            }
         };
         const renderIframePreview = (nextUrl, container, loaderEl) => {
             container.textContent = '';
@@ -3296,95 +3273,6 @@
             const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
             if (!activeForPdf.length) return null;
             return await buildPdfBlobForActive(activeForPdf);
-        };
-        prevState.renderPrintSheets = async (printHost) => {
-            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
-            if (!activeForPdf.length) return false;
-            const valid = Array.of();
-            for (const c of activeForPdf) {
-                await resolveCardRefForSprite(c);
-                if (!c || !c.item || !c.item.cardRef) continue;
-                const qty = Math.min(99, Math.max(1, Number(c.count) || 1));
-                for (let k = 0; k < qty; k++) valid.push(c);
-            }
-            if (!valid.length) return false;
-            const uniqueList = Array.from(new Map(valid.map((c) => [getCardSpriteKey(c), c])).values());
-            await prepareCardSprites(uniqueList, null);
-            renderedSourcePageCache.clear();
-            const pW = 595, pH = 842, mL = 14, mT = 14, mB = 14;
-            const pages = Array.of(Array.of());
-            let cx = mL, cTop = mT, rMax = 0;
-            for (const en of valid) {
-                const ref = en.item.cardRef;
-                const oW = Math.max(1, ref.box.x2 - ref.box.x1);
-                const oH = Math.max(1, ref.box.y2 - ref.box.y1);
-                const sc = getCardScale(ref, en.pct);
-                const sW = Number((oW * sc).toFixed(2));
-                const sH = Number((oH * sc).toFixed(2));
-                if (cx > mL + 0.5 && cx + sW > pW - mL + 0.5) {
-                    cx = mL;
-                    cTop = Number((cTop + rMax).toFixed(2));
-                    rMax = 0;
-                }
-                if (cTop > mT + 0.5 && cTop + sH > pH - mB + 0.5) {
-                    pages.push(Array.of());
-                    cx = mL;
-                    cTop = mT;
-                    rMax = 0;
-                }
-                pages.at(-1).push({ en, tX: cx, tY: cTop, sW, sH });
-                cx = Number((cx + sW).toFixed(2));
-                rMax = Math.max(rMax, sH);
-            }
-            const printScale = 3.5;
-            const frag = document.createDocumentFragment();
-            const workCv = document.createElement('canvas');
-            workCv.width = Math.round(pW * printScale);
-            workCv.height = Math.round(pH * printScale);
-            const ctx = workCv.getContext('2d', { alpha: false });
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            const blobUrls = Array.of();
-            const toReadyImg = (cv) => new Promise((res) => {
-                cv.toBlob(async (b) => {
-                    const imgEl = document.createElement('img');
-                    if (b) {
-                        const u = URL.createObjectURL(b);
-                        blobUrls.push(u);
-                        imgEl.src = u;
-                    } else {
-                        imgEl.src = cv.toDataURL('image/png');
-                    }
-                    try {
-                        if (imgEl.decode) await imgEl.decode();
-                    } catch (e) {}
-                    res(imgEl);
-                }, 'image/png');
-            });
-            for (let pIdx = 0; pIdx < pages.length; pIdx++) {
-                const pItems = pages[pIdx];
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.fillStyle = '#fff';
-                ctx.fillRect(0, 0, workCv.width, workCv.height);
-                ctx.scale(printScale, printScale);
-                for (const it of pItems) {
-                    const sprite = it.en.previewCanvas || cardSpriteCache.get(getCardSpriteKey(it.en));
-                    if (sprite) ctx.drawImage(sprite, it.tX, it.tY, it.sW, it.sH);
-                    ctx.strokeStyle = '#000';
-                    ctx.lineWidth = 0.75;
-                    ctx.strokeRect(it.tX, it.tY, it.sW, it.sH);
-                }
-                const imgEl = await toReadyImg(workCv);
-                frag.appendChild(imgEl);
-                if (pIdx > 0 && pIdx % 4 === 0) {
-                    await new Promise((r) => setTimeout(r, 0));
-                }
-            }
-            workCv.width = 0;
-            workCv.height = 0;
-            printHost._blobUrls = blobUrls;
-            printHost.replaceChildren(frag);
-            return true;
         };
         const updatePreview = async () => {
             if (prevTimer) clearTimeout(prevTimer);
@@ -3945,40 +3833,6 @@
             }
             input[type="checkbox"]:indeterminate::after {
                 content: ''; width: 10px; height: 2px; background: #fff;
-            }
-            #qr-print-host {
-                display: none;
-            }
-            @media print {
-                @page {
-                    size: A4 portrait;
-                    margin: 0;
-                }
-                html, body {
-                    margin: 0 !important;
-                    padding: 0 !important;
-                    background: #fff !important;
-                    height: auto !important;
-                    overflow: visible !important;
-                }
-                .qr-outer-frame {
-                    display: none !important;
-                }
-                #qr-print-host {
-                    display: block !important;
-                    width: 100% !important;
-                }
-                #qr-print-host img, #qr-print-host canvas {
-                    display: block !important;
-                    width: 210mm !important;
-                    height: 297mm !important;
-                    page-break-after: always !important;
-                    break-after: page !important;
-                }
-                #qr-print-host img:last-child, #qr-print-host canvas:last-child {
-                    page-break-after: auto !important;
-                    break-after: auto !important;
-                }
             }
             @media (max-width: 900px) {
                 body {
