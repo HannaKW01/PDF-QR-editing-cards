@@ -2968,7 +2968,7 @@
                 if (!byFileAndPage.has(grpKey)) byFileAndPage.set(grpKey, { fileName: c.sourceFile, pageNum, cards: Array.of() });
                 byFileAndPage.get(grpKey).cards.push(c);
             }
-            const renderScale = 2.2;
+            const renderScale = window.innerWidth <= 900 ? 2.2 : 4.17;
             for (const [grpKey, grp] of byFileAndPage.entries()) {
                 if (seq !== null && seq !== mobileRenderSeq) return;
                 let pageEntry = renderedSourcePageCache.get(grpKey);
@@ -3305,7 +3305,7 @@
                 cx = Number((cx + sW).toFixed(2));
                 rMax = Math.max(rMax, sH);
             }
-            const printScale = 2.5;
+            const printScale = 4.17;
             const frag = document.createDocumentFragment();
             const workCv = document.createElement('canvas');
             workCv.width = Math.round(pW * printScale);
