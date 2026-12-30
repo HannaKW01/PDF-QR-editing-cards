@@ -209,6 +209,18 @@
         } catch (e) {}
         return memCardsStore.get(shopId) || Array.of();
     };
+    const delShopCards = async (shopId) => {
+        if (!shopId) return;
+        memCardsStore.delete(shopId);
+        if (pendingCardsSave && pendingCardsSave.shop === shopId) {
+            pendingCardsSave = null;
+            if (saveCardsTimer) {
+                clearTimeout(saveCardsTimer);
+                saveCardsTimer = null;
+            }
+        }
+        try { await dbOp(CARDS_STORE, 'readwrite', (st) => st.delete(shopId)); } catch (e) {}
+    };
     const pickFiles = (accept, multiple) => new Promise((res, rej) => {
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = accept || '*/*'; inp.multiple = Boolean(multiple); inp.style.display = 'none';
@@ -2367,7 +2379,7 @@
         refreshAvailability();
         return { el: tbl, refreshAvailability };
     }
-    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery, spoilerState, onRequestCardSprite) {
+    function createSelectedBox(onToggleCard, onDeleteCard, onClearAll, onChangeQty, getSearchQuery, spoilerState, onRequestCardSprite, ioOpts = {}) {
         const selW = mk('div', { position: 'absolute', left: '393px', top: '224px', bottom: '0', width: '356px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-sel-box' });
         if (spoilerState && spoilerState.cards) selW.classList.add('is-collapsed');
         const mobTitleBar = mk('div', {
@@ -2384,12 +2396,57 @@
         const hTbl = mk('table', { width: '343px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
         const hRow = mk('tr');
         const thChk = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', verticalAlign: 'middle', boxSizing: 'border-box' });
-        const allChk = makeChkBox('Добавить все карточки в PDF', false, (chk) => {
+        const allChk = makeChkBox('Добавить все доступные карточки в PDF', false, (chk) => {
             if (onToggleCard) onToggleCard('__ALL__', chk);
         });
         allChk.disabled = true;
         thChk.appendChild(allChk);
-        const thCard = mk('th', { width: '241px', background: '#25252e', color: ACCENT, padding: '5px 8px', textAlign: 'left', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Карточка' });
+        const thCard = mk('th', { width: '241px', background: '#25252e', color: ACCENT, padding: '4px 6px 4px 8px', textAlign: 'left', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' });
+        const thCardWrap = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px', width: '100%' });
+        const thCardLbl = mk('span', null, { textContent: 'Карточка' });
+        const cardIoBtns = mk('div', { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: '0' });
+        const mkCardIoBtn = (title, svgNodes, onClick) => {
+            const b = mk('button', {
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                width: '22px', height: '22px', padding: '0',
+                background: '#1a1a20', color: '#555', border: '1px solid #2b2b34',
+                borderRadius: '4px', cursor: 'not-allowed', flexShrink: '0'
+            }, { type: 'button', title, disabled: true });
+            const s = svgEl('svg', { width: '13', height: '13', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+            s.append(...svgNodes);
+            b.appendChild(s);
+            b.onmouseenter = () => { if (!b.disabled) { b.style.borderColor = ACCENT; b.style.color = ACCENT; } };
+            b.onmouseleave = () => { if (!b.disabled) { b.style.borderColor = '#444'; b.style.color = '#e6e6e6'; } };
+            b.onclick = (e) => { e.stopPropagation(); if (!b.disabled && onClick) onClick(); };
+            return b;
+        };
+        const setMiniBtnEnabled = (b, en) => {
+            b.disabled = !en;
+            b.style.background = en ? '#25252e' : '#1a1a20';
+            b.style.color = en ? '#e6e6e6' : '#555';
+            b.style.borderColor = en ? '#444' : '#2b2b34';
+            b.style.cursor = en ? 'pointer' : 'not-allowed';
+        };
+        const btnImportCards = mkCardIoBtn('Загрузить карточки из JSON', Array.of(
+            svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }),
+            svgEl('polyline', { points: '17 8 12 3 7 8' }),
+            svgEl('line', { x1: '12', y1: '3', x2: '12', y2: '15' })
+        ), () => { if (ioOpts.onImport) ioOpts.onImport(); });
+        const btnShareCards = mkCardIoBtn('Поделиться карточками (JSON)', Array.of(
+            svgEl('circle', { cx: '18', cy: '5', r: '3' }),
+            svgEl('circle', { cx: '6', cy: '12', r: '3' }),
+            svgEl('circle', { cx: '18', cy: '19', r: '3' }),
+            svgEl('line', { x1: '8.59', y1: '13.51', x2: '15.42', y2: '17.49' }),
+            svgEl('line', { x1: '15.41', y1: '6.51', x2: '8.59', y2: '10.49' })
+        ), () => { if (ioOpts.onShare) ioOpts.onShare(); });
+        const btnExportCards = mkCardIoBtn('Сохранить карточки в JSON', Array.of(
+            svgEl('path', { d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z' }),
+            svgEl('polyline', { points: '17 21 17 13 7 13 7 21' }),
+            svgEl('polyline', { points: '7 3 7 8 15 8' })
+        ), () => { if (ioOpts.onExport) ioOpts.onExport(); });
+        cardIoBtns.append(btnImportCards, btnShareCards, btnExportCards);
+        thCardWrap.append(thCardLbl, cardIoBtns);
+        thCard.appendChild(thCardWrap);
         const thQty = mk('th', { width: '34px', background: '#25252e', color: ACCENT, padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Шт.', title: 'Количество карточек (макс. 99)' });
         const thDel = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' });
         thDel.appendChild(makeTrashBtn('Удалить все сохранённые карточки', () => {
@@ -2405,10 +2462,20 @@
         yScroll.appendChild(tbl);
         selW.append(mobTitleBar, hdrBar, yScroll);
         const rowChks = new Map();
+        const isCardAvail = (en) => (ioOpts.isCardAvailable ? ioOpts.isCardAvailable(en) : true);
+        const syncIoBtns = (items) => {
+            const hasShop = ioOpts.hasShop ? Boolean(ioOpts.hasShop()) : true;
+            const hasItems = Array.isArray(items) && items.length > 0;
+            setMiniBtnEnabled(btnImportCards, hasShop);
+            setMiniBtnEnabled(btnShareCards, hasShop && hasItems);
+            setMiniBtnEnabled(btnExportCards, hasShop && hasItems);
+        };
         const syncChecks = (items) => {
+            syncIoBtns(items);
             const q = getSearchQuery ? getSearchQuery() : '';
             const visibleItems = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
-            if (!visibleItems.length) {
+            const availItems = visibleItems.filter((x) => isCardAvail(x));
+            if (!availItems.length) {
                 allChk.checked = false;
                 allChk.indeterminate = false;
                 allChk.disabled = true;
@@ -2416,14 +2483,14 @@
             }
             allChk.disabled = false;
             let inPdfCount = 0;
-            for (const en of visibleItems) {
+            for (const en of availItems) {
                 const isIn = Boolean(en.inPdf);
                 if (isIn) inPdfCount++;
                 const cbEl = rowChks.get(en.id);
                 if (cbEl && cbEl.checked !== isIn) cbEl.checked = isIn;
             }
-            allChk.checked = inPdfCount === visibleItems.length;
-            allChk.indeterminate = inPdfCount > 0 && inPdfCount < visibleItems.length;
+            allChk.checked = inPdfCount === availItems.length;
+            allChk.indeterminate = inPdfCount > 0 && inPdfCount < availItems.length;
         };
         let renderedCount = 0;
         let currentVisible = Array.of();
@@ -2446,13 +2513,21 @@
             const limit = Math.min(currentVisible.length, endIdx);
             for (let idx = startIdx; idx < limit; idx++) {
                 const en = currentVisible[idx];
+                const avail = isCardAvail(en);
+                if (!avail && en.inPdf) en.inPdf = false;
                 const bg = idx % 2 === 0 ? '#121216' : '#17171d';
-                const tr = mk('tr', { background: bg });
+                const tr = mk('tr', { background: bg, opacity: avail ? '1' : '0.45' });
                 const tdB = { padding: '4px 4px', borderBottom: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' };
                 const tdC = mk('td', { ...tdB, width: '34px' });
-                const rowCb = makeChkBox('Включить карточку в PDF', Boolean(en.inPdf), (chk) => {
-                    if (onToggleCard) onToggleCard(en.id, chk);
-                });
+                const rowCb = makeChkBox(
+                    avail ? 'Включить карточку в PDF' : 'Исходный файл для этой карточки не загружен',
+                    avail && Boolean(en.inPdf),
+                    (chk) => {
+                        if (!avail) return;
+                        if (onToggleCard) onToggleCard(en.id, chk);
+                    }
+                );
+                rowCb.disabled = !avail;
                 rowChks.set(en.id, rowCb);
                 tdC.appendChild(rowCb);
                 let baseTitle = String(en.title || '');
@@ -2554,6 +2629,7 @@
             }
         };
         const render = (items) => {
+            syncIoBtns(items);
             rowChks.clear();
             const q = getSearchQuery ? getSearchQuery() : '';
             currentVisible = q ? (items || []).filter((x) => String(x.title || '').toLowerCase().includes(q)) : (items || []);
@@ -2565,10 +2641,17 @@
                 allChk.disabled = true;
                 return;
             }
-            allChk.disabled = false;
-            const inPdfCount = currentVisible.filter((x) => x.inPdf).length;
-            allChk.checked = inPdfCount === currentVisible.length;
-            allChk.indeterminate = inPdfCount > 0 && inPdfCount < currentVisible.length;
+            const availItems = currentVisible.filter((x) => isCardAvail(x));
+            if (!availItems.length) {
+                allChk.checked = false;
+                allChk.indeterminate = false;
+                allChk.disabled = true;
+            } else {
+                allChk.disabled = false;
+                const inPdfCount = availItems.filter((x) => x.inPdf).length;
+                allChk.checked = inPdfCount === availItems.length;
+                allChk.indeterminate = inPdfCount > 0 && inPdfCount < availItems.length;
+            }
             appendRowsSlice(0, 80);
         };
         return { el: selW, render, syncChecks };
@@ -3247,7 +3330,7 @@
             return { blob, nextUrl };
         };
         prevState.ensurePdf = async () => {
-            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
+            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && isCardAvailable(c) && matchesSearch(c.title));
             if (!activeForPdf.length) return null;
             return await buildPdfBlobForActive(activeForPdf);
         };
@@ -3263,7 +3346,7 @@
         const updatePreview = async () => {
             if (prevTimer) clearTimeout(prevTimer);
             const pSeq = ++previewSeq;
-            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && matchesSearch(c.title));
+            const activeForPdf = (uiState ? uiState.savedCards : Array.of()).filter((c) => c.inPdf && isCardAvailable(c) && matchesSearch(c.title));
             if (!activeForPdf.length) {
                 if (uiState && uiState.currentPdfUrl) {
                     URL.revokeObjectURL(uiState.currentPdfUrl);
@@ -3443,13 +3526,45 @@
         if (spoilers.filters) fltBox.classList.add('is-collapsed');
         fltCtrl = createFilterTable(pd, meta, getRowOrientState, onApply, uiState ? uiState.flt : null, spoilers, onClear);
         fltBox.appendChild(fltCtrl.el);
+        const isCardAvailable = (c) => {
+            if (!c || !activeShop) return false;
+            if (c.sourceFile) {
+                if (memStore.has(c.sourceFile)) return true;
+                return false;
+            }
+            return memStore.size > 0;
+        };
+        const buildCardsJsonBlob = () => {
+            if (!uiState || !activeShop || !uiState.savedCards.length) return null;
+            const payload = {
+                type: 'editing-cards-pdf-qr-cards',
+                ver: 1,
+                shop: String(activeShop),
+                cards: uiState.savedCards.map((c) => ({
+                    title: c.title,
+                    orient: c.orient,
+                    pct: Math.max(50, Math.min(100, Math.round(Number(c.pct) || 100))),
+                    count: Math.min(99, Math.max(1, Number(c.count) || 1)),
+                    qr: c.qr || (c.item && c.item.code) || '',
+                    sourceFile: c.sourceFile || '',
+                    savedCardRef: c.item && c.item.cardRef ? {
+                        pageNum: c.item.cardRef.pageNum || 1,
+                        box: c.item.cardRef.box
+                    } : (c.savedCardRef ? {
+                        pageNum: c.savedCardRef.pageNum || 1,
+                        box: c.savedCardRef.box
+                    } : null)
+                }))
+            };
+            return new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        };
         selBox = createSelectedBox(
             (cardId, checked) => {
                 if (!uiState) return;
                 let changed = false;
                 if (cardId === '__ALL__') {
                     uiState.savedCards.forEach((c) => {
-                        if (!matchesSearch(c.title)) return;
+                        if (!matchesSearch(c.title) || !isCardAvailable(c)) return;
                         if (Boolean(c.inPdf) !== Boolean(checked)) {
                             c.inPdf = Boolean(checked);
                             changed = true;
@@ -3457,7 +3572,7 @@
                     });
                 } else {
                     const target = uiState.savedCards.find((c) => c.id === cardId);
-                    if (target && Boolean(target.inPdf) !== Boolean(checked)) {
+                    if (target && isCardAvailable(target) && Boolean(target.inPdf) !== Boolean(checked)) {
                         target.inPdf = Boolean(checked);
                         changed = true;
                     }
@@ -3478,7 +3593,7 @@
                 const hadInPdf = uiState.savedCards.some((c) => c.inPdf);
                 uiState.savedCards = Array.of();
                 cardSpriteCache.clear();
-                saveShopCards(activeShop, uiState.savedCards);
+                delShopCards(activeShop);
                 refreshSavedCardsUi(hadInPdf);
             },
             (cardId, newQty) => {
@@ -3492,8 +3607,92 @@
             getSearchQuery,
             spoilers,
             async (cardEntry) => {
+                if (!isCardAvailable(cardEntry)) return null;
                 await prepareCardSprites([cardEntry], null);
                 return cardEntry.previewCanvas || cardSpriteCache.get(getCardSpriteKey(cardEntry)) || null;
+            },
+            {
+                hasShop: () => Boolean(activeShop),
+                isCardAvailable,
+                onExport: () => {
+                    const blob = buildCardsJsonBlob();
+                    if (!blob) return;
+                    const url = URL.createObjectURL(blob);
+                    const a = mk('a', null, { href: url, download: `shop_${activeShop}_cards.json` });
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 3000);
+                },
+                onShare: async () => {
+                    const blob = buildCardsJsonBlob();
+                    if (!blob) return;
+                    const fn = `shop_${activeShop}_cards.json`;
+                    const file = new File([blob], fn, { type: 'application/json' });
+                    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                        try {
+                            await navigator.share({ files: [file], title: fn });
+                        } catch (err) {}
+                    } else {
+                        alert('Функция «Поделиться» файлом не поддерживается в этом браузере. Используйте кнопку «Сохранить карточки в JSON».');
+                    }
+                },
+                onImport: async () => {
+                    if (!uiState || !activeShop) return;
+                    try {
+                        const picked = await pickFiles('.json,application/json', false);
+                        if (!picked || !picked.length) return;
+                        const rawTxt = new TextDecoder('utf-8').decode(new Uint8Array(picked[0].buf));
+                        const parsed = JSON.parse(rawTxt);
+                        if (!parsed || parsed.type !== 'editing-cards-pdf-qr-cards' || !Array.isArray(parsed.cards)) {
+                            alert('Выбран неподходящий файл карточек.');
+                            return;
+                        }
+                        const fileShop = String(parsed.shop || '').trim();
+                        if (!fileShop || fileShop !== String(activeShop)) {
+                            alert(`Нельзя загрузить карточки магазина ${fileShop || '—'}, так как сейчас выбран магазин ${activeShop}.`);
+                            return;
+                        }
+                        const existingKeys = new Set(uiState.savedCards.map((x) => `${x.title}||${x.orient}||${Number(x.pct)}`));
+                        let addedCount = 0;
+                        for (const rawC of parsed.cards) {
+                            if (!rawC || !rawC.title) continue;
+                            const cardShopFromFile = rawC.sourceFile ? getShopId(rawC.sourceFile) : fileShop;
+                            if (cardShopFromFile && cardShopFromFile !== String(activeShop)) continue;
+                            const orient = rawC.orient === 'v' ? 'v' : 'h';
+                            const pctVal = Math.max(50, Math.min(100, Math.round(Number(rawC.pct) || 100)));
+                            const dupKey = `${rawC.title}||${orient}||${pctVal}`;
+                            if (existingKeys.has(dupKey)) continue;
+                            existingKeys.add(dupKey);
+                            uiState.savedCards.push({
+                                id: `${rawC.title}__${orient}__${pctVal}`,
+                                title: String(rawC.title),
+                                orient,
+                                pct: pctVal,
+                                count: Math.min(99, Math.max(1, Number(rawC.count) || 1)),
+                                inPdf: false,
+                                qr: String(rawC.qr || ''),
+                                item: null,
+                                sourceFile: String(rawC.sourceFile || ''),
+                                savedCardRef: rawC.savedCardRef && rawC.savedCardRef.box ? {
+                                    pageId: 0,
+                                    pageNum: rawC.savedCardRef.pageNum || 1,
+                                    box: rawC.savedCardRef.box
+                                } : null,
+                                previewCanvas: null
+                            });
+                            addedCount++;
+                        }
+                        if (addedCount > 0) {
+                            saveShopCards(activeShop, uiState.savedCards);
+                            refreshSavedCardsUi(false);
+                        }
+                    } catch (err) {
+                        if (err && err.message !== 'Файл не выбран') {
+                            alert('Ошибка при чтении файла карточек.');
+                        }
+                    }
+                }
             }
         );
         const outerBox = mk('div', { position: 'absolute', left: '0', top: '224px', bottom: '0', width: '381px', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#121216', border: '1px solid #444', borderRadius: '8px', boxSizing: 'border-box' }, { className: 'qr-outer-box' });
@@ -4246,8 +4445,15 @@
                 const nameSpan = mk('span', { flex: '1', fontSize: '12px', color: selectedFiles.includes(fn) ? ACCENT : '#e6e6e6', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, { textContent: fn, title: fn });
                 row.appendChild(nameSpan);
                 row.appendChild(makeTrashBtn('Удалить файл из памяти', async () => {
+                    const removedShop = getShopId(fn);
                     await delPdf(fn);
                     selectedFiles = selectedFiles.filter((x) => x !== fn);
+                    if (removedShop && selectedFiles.length === 0) {
+                        if (shopUiState && shopUiState.shop === removedShop) {
+                            shopUiState.savedCards = Array.of();
+                        }
+                        await delShopCards(removedShop);
+                    }
                     await rebuildPdfMenu();
                     await renderWorkspace();
                 }));
