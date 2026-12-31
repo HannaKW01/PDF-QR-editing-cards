@@ -3629,20 +3629,31 @@
                 onShare: async () => {
                     const blob = buildCardsJsonBlob();
                     if (!blob) return;
-                    const fn = `shop_${activeShop}_cards.json`;
-                    const file = new File([blob], fn, { type: 'application/json' });
+                    const txtFn = `shop_${activeShop}_cards.txt`;
+                    const txtBlob = new Blob([await blob.text()], { type: 'text/plain;charset=utf-8' });
+                    const file = new File([txtBlob], txtFn, { type: 'text/plain' });
                     if (navigator.canShare && navigator.canShare({ files: [file] })) {
                         try {
-                            await navigator.share({ files: [file], title: fn });
-                        } catch (err) {}
-                    } else {
-                        alert('Функция «Поделиться» файлом не поддерживается в этом браузере. Используйте кнопку «Сохранить карточки в JSON».');
+                            await navigator.share({ files: [file], title: txtFn });
+                            return;
+                        } catch (err) {
+                            if (err && err.name === 'AbortError') return;
+                        }
                     }
+                    if (navigator.share) {
+                        try {
+                            await navigator.share({ title: `shop_${activeShop}_cards.json`, text: await blob.text() });
+                            return;
+                        } catch (err) {
+                            if (err && err.name === 'AbortError') return;
+                        }
+                    }
+                    alert('Функция «Поделиться» не поддерживается в этом браузере. Используйте кнопку «Сохранить карточки».');
                 },
                 onImport: async () => {
                     if (!uiState || !activeShop) return;
                     try {
-                        const picked = await pickFiles('.json,application/json', false);
+                        const picked = await pickFiles('.json,.txt,application/json,text/plain', false);
                         if (!picked || !picked.length) return;
                         const rawTxt = new TextDecoder('utf-8').decode(new Uint8Array(picked[0].buf));
                         const parsed = JSON.parse(rawTxt);
