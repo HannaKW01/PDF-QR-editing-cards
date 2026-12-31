@@ -2956,10 +2956,11 @@
             }
             if (!buf || !window.pdfjsLib) return null;
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
+            const isWin7 = /Windows NT 6\.[123]/.test(navigator.userAgent || '');
             const doc = await window.pdfjsLib.getDocument({
                 data: buf.slice(0),
                 disableFontFace: false,
-                useSystemFonts: true
+                useSystemFonts: !isWin7
             }).promise;
             sourcePdfDocCache.set(fileName, doc);
             return doc;
@@ -3073,7 +3074,8 @@
                     sCtx.drawImage(pageCv, sx, sy, sw, sh, 0, 0, outW, outH);
                     const key = getCardSpriteKey(c);
                     const isMob = window.innerWidth <= 900;
-                    const maxSprites = isMob ? 60 : 400;
+                    const isWin7 = /Windows NT 6\.[123]/.test(navigator.userAgent || '');
+                    const maxSprites = isMob ? 60 : (isWin7 ? 180 : 400);
                     if (cardSpriteCache.size >= maxSprites) {
                         const oldKey = cardSpriteCache.keys().next().value;
                         const oldCv = cardSpriteCache.get(oldKey);
@@ -4016,7 +4018,6 @@
             * { scrollbar-width: thin; scrollbar-color: #4a4a58 #16161c; }
             table, input, textarea, button, span { font-variant-numeric: tabular-nums; }
             .qr-y-scroll { -webkit-overflow-scrolling: touch; contain: strict; }
-            .qr-tbl-full tbody tr { content-visibility: auto; contain-intrinsic-size: 29px; }
             *::-webkit-scrollbar { width: 8px; height: 8px; }
             *::-webkit-scrollbar-track { background: #16161c; }
             *::-webkit-scrollbar-thumb { background: #4a4a58; border-radius: 4px; border: 2px solid #16161c; }
