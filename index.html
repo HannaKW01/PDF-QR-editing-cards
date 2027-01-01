@@ -2605,7 +2605,7 @@
                 qtyInp.oninput = () => { qtyInp.value = qtyInp.value.replace(/[^\d]/g, '').slice(0, 2); };
                 qtyInp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); qtyInp.blur(); } };
                 tdQty.appendChild(qtyInp);
-                const tdDel = mk('td', { padding: '4px 2px', borderBottom: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', width: '34px', verticalAlign: 'middle', boxSizing: 'border-box' });
+                const tdDel = mk('td', { padding: '4px 2px', borderBottom: '1px solid #333', textAlign: 'center', width: '34px', verticalAlign: 'middle', boxSizing: 'border-box' });
                 tdDel.appendChild(makeTrashBtn('Удалить карточку', () => {
                     if (onDeleteCard) onDeleteCard(en.id);
                 }));
@@ -4149,11 +4149,27 @@
                 .qr-sel-box {
                     height: 280px !important;
                 }
-                .qr-hdr-bar, .qr-y-scroll, .qr-tbl-full {
+                .qr-sel-box .qr-hdr-bar,
+                .qr-sel-box .qr-y-scroll,
+                .qr-sel-box .qr-tbl-full {
                     width: 100% !important;
+                }
+                .qr-outer-box .qr-hdr-bar,
+                .qr-outer-box .qr-y-scroll {
+                    width: max(100%, 379px) !important;
+                }
+                .qr-outer-box .qr-tbl-full {
+                    width: 100% !important;
+                    min-width: 368px !important;
                 }
                 .qr-y-scroll {
                     scrollbar-gutter: auto !important;
+                    scrollbar-width: none !important;
+                }
+                .qr-y-scroll::-webkit-scrollbar {
+                    display: none !important;
+                    width: 0 !important;
+                    height: 0 !important;
                 }
                 .qr-pdf-menu {
                     left: auto !important;
