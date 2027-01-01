@@ -4079,12 +4079,6 @@
                     flex-wrap: wrap !important;
                     gap: 6px !important;
                 }
-                .qr-top-bar > div:first-child {
-                    flex: 1 1 150px !important;
-                }
-                .qr-top-bar > div:first-child > button {
-                    width: 100% !important;
-                }
                 .qr-workspace {
                     flex-direction: column !important;
                     overflow: visible !important;
@@ -4181,10 +4175,8 @@
                     height: 0 !important;
                 }
                 .qr-pdf-menu {
-                    left: auto !important;
-                    right: 0 !important;
                     max-width: calc(100vw - 36px) !important;
-                    min-width: 220px !important;
+                    min-width: 200px !important;
                 }
                 .qr-mob-spoiler-btn {
                     display: inline-flex !important;
@@ -4257,30 +4249,46 @@
         let activeShop = '';
         let selectedFiles = Array.of();
         let currentPaired = { hasDir: false, rows: Array.of() };
-        const shopWrap = mk('div', { position: 'relative' });
+        const shopWrap = mk('div', { position: 'relative', flexShrink: '0' });
         const shopBtn = mk('button', {
-            width: '172px', background: '#121216', color: ACCENT, border: '1px solid #444',
-            borderRadius: '5px', padding: '5px 10px', fontSize: '13px', fontWeight: '700',
-            cursor: 'pointer', textAlign: 'left', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px'
+            width: '132px', height: '26px', background: '#121216', color: ACCENT, border: '1px solid #444',
+            borderRadius: '5px', padding: '0 8px', fontSize: '12px', fontWeight: '700',
+            cursor: 'pointer', textAlign: 'left', display: 'inline-flex', justifyContent: 'space-between',
+            alignItems: 'center', gap: '4px', boxSizing: 'border-box'
         }, { type: 'button' });
         const shopMenu = mk('div', {
             display: 'none', position: 'absolute', left: '0', top: '100%', marginTop: '4px',
-            width: '172px', maxHeight: '280px', overflowY: 'auto', scrollbarGutter: 'stable', background: '#1e1e26',
+            width: '132px', maxHeight: '280px', overflowY: 'auto', scrollbarGutter: 'stable', background: '#1e1e26',
             border: `1px solid ${ACCENT}`, borderRadius: '6px', zIndex: '1000', padding: '4px', boxSizing: 'border-box'
         });
         shopWrap.append(shopBtn, shopMenu);
-        const pdfWrap = mk('div', { position: 'relative' });
+        const pdfWrap = mk('div', { position: 'relative', flexShrink: '0' });
         const pdfBtn = mk('button', {
-            background: '#121216', color: ACCENT, border: '1px solid #444',
-            borderRadius: '5px', padding: '5px 12px', fontSize: '12px', fontWeight: '700', cursor: 'pointer'
+            height: '26px', background: '#121216', color: ACCENT, border: '1px solid #444',
+            borderRadius: '5px', padding: '0 10px', fontSize: '12px', fontWeight: '700',
+            cursor: 'pointer', whiteSpace: 'nowrap', boxSizing: 'border-box'
         }, { type: 'button', textContent: 'Файлы ▾' });
         const pdfMenu = mk('div', {
             display: 'none', position: 'absolute', left: '0', top: '100%', marginTop: '4px',
-            minWidth: '280px', maxWidth: '420px', maxHeight: '320px', overflowY: 'auto',
-            background: '#1e1e26', border: `1px solid ${ACCENT}`, borderRadius: '6px', zIndex: '1000', padding: '4px', scrollbarGutter: 'stable'
+            minWidth: '220px', maxWidth: 'min(420px, calc(100vw - 36px))', maxHeight: '320px', overflowY: 'auto',
+            background: '#1e1e26', border: `1px solid ${ACCENT}`, borderRadius: '6px', zIndex: '1000',
+            padding: '4px', scrollbarGutter: 'stable', boxSizing: 'border-box'
         }, { className: 'qr-pdf-menu' });
         pdfWrap.append(pdfBtn, pdfMenu);
-        const csvBtn = makeTopBtn('Скачать CSV', true, () => {
+        const csvBtn = mk('button', {
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
+            height: '26px', padding: '0 9px', background: '#2b2b36', color: '#666',
+            border: '1px solid #444', borderRadius: '5px', fontSize: '12px', fontWeight: '700',
+            cursor: 'not-allowed', whiteSpace: 'nowrap', flexShrink: '0', boxSizing: 'border-box'
+        }, { type: 'button', title: 'Скачать CSV', disabled: true });
+        const csvSvg = svgEl('svg', { width: '13', height: '13', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        csvSvg.append(
+            svgEl('path', { d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z' }),
+            svgEl('polyline', { points: '17 21 17 13 7 13 7 21' }),
+            svgEl('polyline', { points: '7 3 7 8 15 8' })
+        );
+        csvBtn.append(csvSvg, mk('span', null, { textContent: 'CSV' }));
+        csvBtn.onclick = () => {
             if (!currentPaired.rows.length) return;
             const lines = Array.of();
             if (currentPaired.hasDir) {
@@ -4299,12 +4307,7 @@
             const a = mk('a', null, { href: url, download: activeShop ? `shop_${activeShop}.csv` : 'qr_codes.csv' });
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 3000);
-        });
-        csvBtn.disabled = true;
-        csvBtn.style.background = '#2b2b36';
-        csvBtn.style.color = '#666';
-        csvBtn.style.border = '1px solid #444';
-        csvBtn.style.cursor = 'not-allowed';
+        };
         shopUiState.searchQuery = '';
         const getSearchQuery = () => shopUiState.searchQuery || '';
         const workspace = mk('div', { position: 'relative', flex: '1', minHeight: '0', display: 'flex', gap: '12px', overflow: 'hidden' }, { className: 'qr-workspace' });
@@ -4324,11 +4327,9 @@
         const updateHeaderLabels = () => {
             shopBtn.textContent = '';
             const lblWrap = mk('span', { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });
-            lblWrap.appendChild(mk('span', { color: '#888' }, { textContent: 'Магазин: ' }));
+            lblWrap.appendChild(mk('span', { color: '#888' }, { textContent: activeShop ? 'Магазин: ' : 'Магазин:' }));
             if (activeShop) {
                 lblWrap.appendChild(mk('span', { color: ACCENT }, { textContent: activeShop }));
-            } else {
-                lblWrap.appendChild(mk('span', { color: '#888', fontWeight: '600' }, { textContent: '(не выбран)' }));
             }
             shopBtn.append(lblWrap, mk('span', null, { textContent: '▾' }));
             pdfBtn.textContent = selectedFiles.length ? `Файлы (${selectedFiles.length}) ▾` : 'Файлы ▾';
@@ -4449,51 +4450,75 @@
             const allNames = await getAllAvailablePdfNames();
             const shops = Array.from(new Set(allNames.map(getShopId).filter(Boolean))).sort((a, b) => Number(a) - Number(b));
             if (!shops.length) {
-                shopMenu.appendChild(mk('div', { padding: '6px 10px', color: '#888', fontSize: '12px' }, { textContent: 'Нет загруженных магазинов' }));
+                shopMenu.appendChild(mk('div', { padding: '6px 8px', color: '#888', fontSize: '12px' }, { textContent: 'Нет магазинов' }));
                 return;
             }
+            const resetItem = mk('div', {
+                padding: '5px 8px', fontSize: '12px', fontWeight: '700', cursor: 'pointer', borderRadius: '4px',
+                color: '#9e9eb3', borderBottom: '1px solid #333', marginBottom: '2px'
+            }, { textContent: 'Сбросить' });
+            resetItem.onmouseenter = () => { resetItem.style.background = '#27222d'; resetItem.style.color = ACCENT; };
+            resetItem.onmouseleave = () => { resetItem.style.background = 'transparent'; resetItem.style.color = '#9e9eb3'; };
+            resetItem.onmousedown = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                selectShop('');
+            };
+            shopMenu.appendChild(resetItem);
             for (const sh of shops) {
-                const it = mk('div', {
-                    padding: '6px 10px', fontSize: '13px', fontWeight: '700', cursor: 'pointer', borderRadius: '4px',
+                const row = mk('div', {
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px',
+                    padding: '4px 6px 4px 8px', fontSize: '13px', fontWeight: '700', cursor: 'pointer', borderRadius: '4px',
                     color: sh === activeShop ? ACCENT : '#e6e6e6',
                     background: sh === activeShop ? '#27222d' : 'transparent'
                 });
-                it.append(
-                    mk('span', { color: '#888' }, { textContent: 'Магазин: ' }),
-                    mk('span', null, { textContent: sh })
-                );
-                it.onmouseenter = () => { it.style.background = '#27222d'; };
-                it.onmouseleave = () => { it.style.background = sh === activeShop ? '#27222d' : 'transparent'; };
-                it.onmousedown = (e) => {
+                const shLbl = mk('span', { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, { textContent: sh });
+                const delShBtn = makeTrashBtn('Удалить все файлы магазина', async () => {
+                    const curNames = await getAllAvailablePdfNames();
+                    const shopFiles = curNames.filter((n) => getShopId(n) === sh);
+                    for (const fn of shopFiles) {
+                        await delPdf(fn);
+                    }
+                    if (activeShop === sh) {
+                        await selectShop('');
+                    } else {
+                        await rebuildShopMenu();
+                    }
+                });
+                delShBtn.onmousedown = (e) => e.stopPropagation();
+                row.append(shLbl, delShBtn);
+                row.onmouseenter = () => { row.style.background = '#27222d'; };
+                row.onmouseleave = () => { row.style.background = sh === activeShop ? '#27222d' : 'transparent'; };
+                row.onmousedown = (e) => {
                     e.preventDefault();
                     e.stopPropagation();
                     selectShop(sh);
                 };
-                shopMenu.appendChild(it);
+                shopMenu.appendChild(row);
             }
         };
         const rebuildPdfMenu = async () => {
             pdfMenu.textContent = '';
             const allNames = await getAllAvailablePdfNames();
-            const list = activeShop ? allNames.filter((n) => getShopId(n) === activeShop) : allNames;
-            if (!list.length) {
+            const rawList = activeShop ? allNames.filter((n) => getShopId(n) === activeShop) : allNames;
+            if (!rawList.length) {
                 pdfMenu.appendChild(mk('div', { padding: '6px 10px', color: '#888', fontSize: '12px' }, { textContent: activeShop ? 'Нет файлов для магазина' : 'Выберите магазин или добавьте файлы' }));
                 return;
             }
+            const list = rawList.slice().sort((a, b) => {
+                const sa = selectedFiles.includes(a) ? 0 : 1;
+                const sb = selectedFiles.includes(b) ? 0 : 1;
+                if (sa !== sb) return sa - sb;
+                return cmpFileNames(a, b);
+            });
             for (const fn of list) {
+                const dispName = String(fn).replace(/\.pdf$/i, '');
                 const row = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '4px 8px', borderRadius: '4px' });
-                const nameSpan = mk('span', { flex: '1', fontSize: '12px', color: selectedFiles.includes(fn) ? ACCENT : '#e6e6e6', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, { textContent: fn, title: fn });
+                const nameSpan = mk('span', { flex: '1', fontSize: '12px', color: selectedFiles.includes(fn) ? ACCENT : '#e6e6e6', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, { textContent: dispName, title: dispName });
                 row.appendChild(nameSpan);
                 row.appendChild(makeTrashBtn('Удалить файл из памяти', async () => {
-                    const removedShop = getShopId(fn);
                     await delPdf(fn);
                     selectedFiles = selectedFiles.filter((x) => x !== fn);
-                    if (removedShop && selectedFiles.length === 0) {
-                        if (shopUiState && shopUiState.shop === removedShop) {
-                            shopUiState.savedCards = Array.of();
-                        }
-                        await delShopCards(removedShop);
-                    }
                     await rebuildPdfMenu();
                     await renderWorkspace();
                 }));
@@ -4511,14 +4536,43 @@
             e.stopPropagation();
             shopMenuOpen = false; shopMenu.style.display = 'none';
             pdfMenuOpen = !pdfMenuOpen;
-            if (pdfMenuOpen) await rebuildPdfMenu();
-            pdfMenu.style.display = pdfMenuOpen ? 'block' : 'none';
+            if (pdfMenuOpen) {
+                await rebuildPdfMenu();
+                pdfMenu.style.left = '0';
+                pdfMenu.style.right = 'auto';
+                pdfMenu.style.display = 'block';
+                const frameRect = outerFrame.getBoundingClientRect();
+                const menuRect = pdfMenu.getBoundingClientRect();
+                const maxAvailW = Math.max(180, frameRect.width - 16);
+                pdfMenu.style.maxWidth = `${maxAvailW}px`;
+                const updRect = pdfMenu.getBoundingClientRect();
+                if (updRect.right > frameRect.right - 8) {
+                    const overflowRight = updRect.right - (frameRect.right - 8);
+                    const btnRect = pdfBtn.getBoundingClientRect();
+                    const shiftedLeft = Math.max(frameRect.left + 8 - btnRect.left, -overflowRight);
+                    pdfMenu.style.left = `${Math.round(shiftedLeft)}px`;
+                }
+            } else {
+                pdfMenu.style.display = 'none';
+            }
         };
         document.addEventListener('click', (e) => {
             if (!shopWrap.contains(e.target)) { shopMenuOpen = false; shopMenu.style.display = 'none'; }
             if (!pdfWrap.contains(e.target)) { pdfMenuOpen = false; pdfMenu.style.display = 'none'; }
         });
-        const addPdfBtn = makeTopBtn('Добавить файлы', true, async () => {
+        const addPdfBtn = mk('button', {
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            width: '28px', height: '26px', padding: '0', background: ACCENT, color: '#fff',
+            border: 'none', borderRadius: '5px', cursor: 'pointer', flexShrink: '0', boxSizing: 'border-box'
+        }, { type: 'button', title: 'Добавить файлы PDF' });
+        const addPdfSvg = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        addPdfSvg.append(
+            svgEl('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }),
+            svgEl('polyline', { points: '17 8 12 3 7 8' }),
+            svgEl('line', { x1: '12', y1: '3', x2: '12', y2: '15' })
+        );
+        addPdfBtn.appendChild(addPdfSvg);
+        addPdfBtn.onclick = async () => {
             try {
                 const picked = await pickFiles('.pdf', true);
                 for (const f of picked) {
@@ -4534,7 +4588,7 @@
                     updateHeaderLabels();
                 }
             } catch (e) {}
-        });
+        };
         const calibBtn = mk('button', {
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             width: '28px', height: '26px', padding: '0', background: '#25252e', color: '#e6e6e6',
