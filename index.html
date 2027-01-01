@@ -3896,7 +3896,7 @@
                 slotsToRender.forEach((item, sIdx) => {
                     const tr = mk('tr', { background: bg });
                     if (sIdx === 0) {
-                        const tdCell = mk('td', { padding: '5px 8px', borderBottom: '1px solid #333', borderRight: 'none', color: '#9e9eb3', fontWeight: '700', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '96px', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: b, title: b });
+                        const tdCell = mk('td', { padding: '5px 8px', borderBottom: '1px solid #333', borderRight: '1px solid #333', color: '#9e9eb3', fontWeight: '700', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '96px', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: b, title: b });
                         if (span > 1) tdCell.rowSpan = span;
                         tr.append(tdCell);
                     }
