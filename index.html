@@ -2448,7 +2448,7 @@
         thCardWrap.append(thCardLbl, cardIoBtns);
         thCard.appendChild(thCardWrap);
         const thQty = mk('th', { width: '34px', background: '#25252e', color: ACCENT, padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' }, { textContent: 'Шт.', title: 'Количество карточек (макс. 99)' });
-        const thDel = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box' });
+        const thDel = mk('th', { width: '34px', background: '#25252e', padding: '5px 2px', textAlign: 'center', borderRight: '1px solid #333', verticalAlign: 'middle', boxSizing: 'border-box' });
         thDel.appendChild(makeTrashBtn('Удалить все сохранённые карточки', () => {
             if (onClearAll) onClearAll();
         }));
@@ -2605,7 +2605,7 @@
                 qtyInp.oninput = () => { qtyInp.value = qtyInp.value.replace(/[^\d]/g, '').slice(0, 2); };
                 qtyInp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); qtyInp.blur(); } };
                 tdQty.appendChild(qtyInp);
-                const tdDel = mk('td', { padding: '4px 2px', borderBottom: '1px solid #333', textAlign: 'center', width: '34px', verticalAlign: 'middle', boxSizing: 'border-box' });
+                const tdDel = mk('td', { padding: '4px 2px', borderBottom: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', width: '34px', verticalAlign: 'middle', boxSizing: 'border-box' });
                 tdDel.appendChild(makeTrashBtn('Удалить карточку', () => {
                     if (onDeleteCard) onDeleteCard(en.id);
                 }));
@@ -3722,7 +3722,15 @@
         mobMainBar.append(mobMainLbl, mainSpBtn.el);
         const xScroll = mk('div', { width: '100%', flex: '1', minHeight: '0', overflowX: 'auto', overflowY: 'hidden', display: 'flex', flexDirection: 'column' }, { className: 'qr-main-xscroll' });
         const hdrBar = mk('div', { width: '379px', background: '#25252e', borderBottom: '1px solid #444', flexShrink: '0' }, { className: 'qr-hdr-bar' });
+        const makeMainColGroup = () => {
+            const cg = mk('colgroup');
+            for (const w of Array.of('96px', '18px', '38px', '34px', '114px', '34px', '34px')) {
+                cg.appendChild(mk('col', { width: w }));
+            }
+            return cg;
+        };
         const hTbl = mk('table', { width: '368px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        hTbl.appendChild(makeMainColGroup());
         const cols = Array.of(
             { l: 'Ячейка', w: '96px' }, { l: '', w: '18px', side: 1, title: 'Сторона' },
             { cp: 1, w: '38px' },
@@ -3731,7 +3739,7 @@
         );
         const hRow = mk('tr');
         cols.forEach((c, idx) => {
-            const thS = { background: '#25252e', color: ACCENT, padding: '5px 2px', textAlign: (c.cp || c.chk || c.or || c.pct || c.plus || c.side) ? 'center' : 'left', borderRight: c.d ? '2px solid #444' : (idx !== cols.length - 1 ? '1px solid #333' : 'none'), whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' };
+            const thS = { background: '#25252e', color: ACCENT, padding: '5px 2px', textAlign: (c.cp || c.chk || c.or || c.pct || c.plus || c.side) ? 'center' : 'left', borderRight: '1px solid #333', whiteSpace: 'nowrap', verticalAlign: 'middle', boxSizing: 'border-box' };
             if (c.w) thS.width = c.w;
             if (c.l === 'Ячейка') thS.padding = '5px 6px';
             if (c.pct) thS.padding = '4px 2px';
@@ -3801,6 +3809,7 @@
         hdrBar.appendChild(hTbl);
         const yScroll = mk('div', { width: '379px', flex: '1', minHeight: '0', overflowY: rows.length ? 'auto' : 'hidden', overflowX: 'hidden', scrollbarGutter: 'stable' }, { className: 'qr-y-scroll' });
         const tbl = mk('table', { width: '368px', tableLayout: 'fixed', borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '13px', color: '#e6e6e6' }, { className: 'qr-tbl-full' });
+        tbl.appendChild(makeMainColGroup());
         const tbody = mk('tbody');
         const fillSlotCells = (tr, p, slotObj, slotSt, title, sideTag, isBottomRow) => {
             const bBot = isBottomRow ? '1px solid #333' : '1px solid #22222b';
@@ -3813,8 +3822,8 @@
             const tdB = { padding: '4px 4px', borderBottom: bBot, borderRight: '1px solid #333', textAlign: 'center', boxSizing: 'border-box' };
             const tdI = mk('td', { ...tdB, width: '38px' });
             const tdOr = mk('td', { ...tdB, width: '34px' });
-            const tdPct = mk('td', { ...tdB, width: '114px' }), tdChk = mk('td', { ...tdB, width: '34px' });
-            const tdPlus = mk('td', { ...tdB, width: '34px', borderRight: 'none' });
+            const tdPct = mk('td', { ...tdB, width: '114px', padding: '4px 2px', overflow: 'hidden' }), tdChk = mk('td', { ...tdB, width: '34px' });
+            const tdPlus = mk('td', { ...tdB, width: '34px' });
             if (slotObj) {
                 const preview = slotObj.v || slotObj.h;
                 if (preview && preview.img) {
