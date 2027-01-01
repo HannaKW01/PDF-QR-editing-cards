@@ -3804,7 +3804,7 @@
         const tbody = mk('tbody');
         const fillSlotCells = (tr, p, slotObj, slotSt, title, sideTag, isBottomRow) => {
             const bBot = isBottomRow ? '1px solid #333' : '1px solid #22222b';
-            const tdSide = mk('td', { width: '18px', padding: '2px 0', borderBottom: bBot, borderLeft: '1px solid #333', borderRight: '1px solid #333', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box', background: 'transparent' });
+            const tdSide = mk('td', { width: '18px', padding: '2px 0', borderBottom: bBot, borderRight: '1px solid #333', textAlign: 'center', verticalAlign: 'middle', boxSizing: 'border-box', background: 'transparent' });
             if (sideTag) {
                 const vLbl = mk('div', { display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: '700', lineHeight: '1', color: '#9e9eb3', margin: '0 auto', userSelect: 'none' }, { textContent: sideTag === 'СТАРТ' ? 'L' : 'R', title: sideTag });
                 tdSide.title = sideTag;
@@ -3814,7 +3814,7 @@
             const tdI = mk('td', { ...tdB, width: '38px' });
             const tdOr = mk('td', { ...tdB, width: '34px' });
             const tdPct = mk('td', { ...tdB, width: '114px' }), tdChk = mk('td', { ...tdB, width: '34px' });
-            const tdPlus = mk('td', { ...tdB, width: '34px', borderRight: '1px solid #333' });
+            const tdPlus = mk('td', { ...tdB, width: '34px', borderRight: 'none' });
             if (slotObj) {
                 const preview = slotObj.v || slotObj.h;
                 if (preview && preview.img) {
